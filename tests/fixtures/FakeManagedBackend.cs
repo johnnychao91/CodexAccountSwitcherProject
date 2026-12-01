@@ -79,6 +79,7 @@ internal static class FakeManagedBackend
             {
                 Send(new { id = id, result = new { pipeMatches = Environment.GetEnvironmentVariable("CODEX_APP_TOOLS_PIPE_PATH") == Str(parameters, "expectedPipe"),
                     nodeMatches = Environment.GetEnvironmentVariable("CODEX_MCP_NODE_PATH") == Str(parameters, "expectedNode"),
+                    cwdMatches = String.Equals(Directory.GetCurrentDirectory(), Str(parameters, "expectedCwd"), StringComparison.OrdinalIgnoreCase),
                     cliMatches = Environment.GetEnvironmentVariable("CODEX_CLI_PATH") == Str(parameters, "expectedCli") } });
                 continue;
             }

@@ -46,7 +46,7 @@ namespace CodexAccountSwitcher
             public readonly ManagedBridge Bridge;
             private readonly Task running;
             private readonly bool host;
-            public Fixture(string executable, string mode, bool hostControl = false, bool completeInitialization = true, bool requireInitializedNotification = true, ContinuationAdmission admission = null, Func<bool> continuationOwner = null, bool observeFrontendContext = true, IDictionary<string, string> backendEnvironment = null)
+            public Fixture(string executable, string mode, bool hostControl = false, bool completeInitialization = true, bool requireInitializedNotification = true, ContinuationAdmission admission = null, Func<bool> continuationOwner = null, bool observeFrontendContext = true, IDictionary<string, string> backendEnvironment = null, string backendWorkingDirectory = null)
             {
                 host = hostControl;
                 Root = Path.Combine(Path.GetTempPath(), "CodexAccountSwitcher-bridge-" + Guid.NewGuid().ToString("N"));
@@ -57,7 +57,7 @@ namespace CodexAccountSwitcher
                     ControllerExecutable = controller, AuthorizationFile = Authorization, AuthorizationGeneration = "fake-authorization",
                     EnableHostControl = host, DisableControlPipe = host, RequireInitializedNotification = requireInitializedNotification,
                     OwnerProcessId = host ? Process.GetCurrentProcess().Id : 0, Admission = admission, IsContinuationOwner = continuationOwner,
-                    BackendEnvironment = backendEnvironment }, Input, Output);
+                    BackendEnvironment = backendEnvironment, BackendWorkingDirectory = backendWorkingDirectory }, Input, Output);
                 running = Task.Factory.StartNew(Bridge.Run, TaskCreationOptions.LongRunning);
                 Input.Send(new { id = "client:initialize", method = "initialize", @params = new { capabilities = new { experimentalApi = true } } });
                 Wait(() => Output.Lines.Any(line => line.Contains("client:initialize")), "Mock initialization did not arrive.");
@@ -518,6 +518,17 @@ namespace CodexAccountSwitcher
                     Check(Flag(result, "pipeMatches") && Flag(result, "nodeMatches") && Flag(result, "cliMatches"), "The backend did not receive its strictly selected in-memory runtime context.");
                     string metadata = ManagedBridge.Encode(fixture.Status()) + String.Join("", Directory.GetFiles(Path.Combine(fixture.Root, "runtimes"), "*.json").Select(File.ReadAllText));
                     Check(!metadata.Contains(pipe) && !metadata.Contains(node) && !metadata.Contains(cli), "Runtime broker or executable environment was persisted into a status/catalog snapshot.");
+                }
+            });
+            test("Managed desktop backend starts outside the private control directory", delegate
+            {
+                string appDirectory = Path.GetDirectoryName(fake);
+                using (var fixture = new Fixture(fake, "idle", hostControl: true, backendWorkingDirectory: appDirectory))
+                {
+                    fixture.Input.Send(new { id = "fixture:working-directory", method = "test/backend-environment", @params = new { expectedCwd = appDirectory } });
+                    Wait(() => fixture.Output.Lines.Any(line => line.Contains("fixture:working-directory")), "The synthetic backend did not respond.");
+                    var reply = ManagedBridge.Parse(fixture.Output.Lines.Single(line => line.Contains("fixture:working-directory")));
+                    Check(Flag((Dictionary<string, object>)reply["result"], "cwdMatches"), "The backend inherited the Host working directory.");
                 }
             });
             test("Desktop continuation records only acknowledged frontend instruction hashes and exact capability semantics", delegate

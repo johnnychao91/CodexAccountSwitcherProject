@@ -233,10 +233,22 @@ namespace CodexAccountSwitcher
                     sandbox = new { type = "readOnly" }, permissions = new { id = "synthetic-profile", extends = "restricted" } });
                 var request = DesktopConversationClient.CreateTurnRequest(checkpoint, Guid.NewGuid().ToString("N"));
                 Check(Json.Str(request, "permissions") == "synthetic-profile" && !request.ContainsKey("sandboxPolicy") &&
-                    Json.Str(request, "approvalPolicy") == "onRequest", "A named permission profile was replaced or combined with a conflicting sandbox policy.");
+                    Json.Str(request, "approvalPolicy") == "onRequest" && !request.ContainsKey("runtimeWorkspaceRoots"),
+                    "A named permission profile was replaced or an empty workspace override was introduced.");
                 checkpoint.PermissionsJson = Json.Encode(new { approvalPolicy = "never", approvalsReviewer = "user", sandbox = new { type = "readOnly" } });
                 Check(Rejected(() => DesktopConversationClient.CreateTurnRequest(checkpoint, Guid.NewGuid().ToString("N"))),
                     "Missing permission-profile metadata was accepted as an unrestricted default.");
+            });
+            test("Desktop continuation reuses the original runtime roots and workspace-write policy", delegate
+            {
+                var checkpoint = Checkpoint(State());
+                checkpoint.RuntimeWorkspaceRoots = new[] { checkpoint.Cwd, Path.Combine(checkpoint.Cwd, "secondary-root") };
+                checkpoint.PermissionsJson = Json.Encode(new { approvalPolicy = "on-request", approvalsReviewer = "auto_review",
+                    sandbox = new { type = "workspaceWrite", writableRoots = new[] { checkpoint.Cwd }, networkAccess = false }, permissions = (object)null });
+                var request = DesktopConversationClient.CreateTurnRequest(checkpoint, Guid.NewGuid().ToString("N"));
+                Check(((IList)request["runtimeWorkspaceRoots"]).Cast<string>().SequenceEqual(checkpoint.RuntimeWorkspaceRoots) &&
+                    Json.Encode(request["sandboxPolicy"]) == Json.Encode(Json.Map(Json.Object(checkpoint.PermissionsJson), "sandbox")) &&
+                    Json.Str(request, "approvalsReviewer") == "auto_review", "The continuation dropped runtime roots or altered its sandbox policy.");
             });
             test("Desktop conversation preserves only the captured canonical local environment", delegate
             {

@@ -189,6 +189,7 @@ namespace CodexAccountSwitcher
             if (!String.IsNullOrEmpty(checkpoint.Cwd)) request["cwd"] = checkpoint.Cwd;
             if (!String.IsNullOrEmpty(checkpoint.Model)) request["model"] = checkpoint.Model;
             if (!String.IsNullOrEmpty(checkpoint.Effort)) request["effort"] = checkpoint.Effort;
+            if (checkpoint.RuntimeWorkspaceRoots.Length != 0) request["runtimeWorkspaceRoots"] = checkpoint.RuntimeWorkspaceRoots.ToArray();
             string frontend = ContinuationAdmission.ValidateFrontendContextJson(checkpoint.FrontendContextJson);
             var frontendContext = Json.Object(frontend);
             object environments = frontendContext["environments"];

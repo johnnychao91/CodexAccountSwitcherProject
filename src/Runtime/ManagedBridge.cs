@@ -32,6 +32,7 @@ namespace CodexAccountSwitcher
         internal Func<bool> IsContinuationOwner { get; set; }
         internal Func<string, bool> VerifyAppCommand { get; set; }
         internal IDictionary<string, string> BackendEnvironment { get; set; }
+        internal string BackendWorkingDirectory { get; set; }
         public ManagedBridgeOptions() { RequireInitializedNotification = true; }
         public static string DefaultCatalogDirectory
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexAccountSwitcher", "integrations", "vscode", "runtimes"); } }
@@ -254,6 +255,7 @@ namespace CodexAccountSwitcher
             var start = new ProcessStartInfo(options.BackendExecutable, String.Join(" ", (options.BackendArguments ?? new string[0]).Select(QuoteArgument)))
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false) };
+            if (options.BackendWorkingDirectory != null) start.WorkingDirectory = options.BackendWorkingDirectory;
             if (options.BackendEnvironment != null)
                 foreach (var entry in options.BackendEnvironment)
                 {

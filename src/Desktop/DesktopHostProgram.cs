@@ -157,6 +157,9 @@ namespace CodexAccountSwitcher
             };
             Bridge = new ManagedBridge(new ManagedBridgeOptions { BackendExecutable = target.CliExecutable,
                 BackendArguments = fixtureBackendArguments ?? DesktopRuntimeHost.ManagedBackendArguments(),
+                // Match the native App's startup directory. The Host starts in a private
+                // control directory that the Codex sandbox account cannot traverse.
+                BackendWorkingDirectory = Path.GetDirectoryName(target.AppExecutable),
                 CatalogDirectory = Path.Combine(spec.Directory, "members", generation.ToString()), ControllerExecutable = spec.ControllerExecutable,
                 AuthorizationFile = spec.ConfigurationPath, AuthorizationGeneration = spec.AuthorizationGeneration,
                 OwnerProcessId = Process.GetCurrentProcess().Id, EnableHostControl = true, DisableControlPipe = true,
