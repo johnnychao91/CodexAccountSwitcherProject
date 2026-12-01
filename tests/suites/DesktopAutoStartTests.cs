@@ -146,6 +146,45 @@ namespace CodexAccountSwitcher
                 Check(DesktopAutoStart.Decide(true, new[] { current, old }, new ProcessBlocker[0], actor => true) ==
                     DesktopAutoStartDecision.WaitingForExit, "A new connection concealed an old live session.");
             });
+            test("Desktop upgrade requests normal quit only after fresh idle records and verified process ownership", delegate
+            {
+                string appPath = System.IO.Path.GetFullPath(@"fixture\ChatGPT.exe");
+                string currentHost = System.IO.Path.GetFullPath(@"fixture\release\v1.6.30\DesktopRuntimeHost.exe");
+                const string born = "2026-01-01T00:00:00.0000000Z", creation = "20260101000000.000000+000";
+                var host = new DesktopProcessIdentity { Pid = 53001, StartedUtc = born, SessionId = 1,
+                    ExecutablePath = System.IO.Path.GetFullPath(@"fixture\release\v1.6.28\DesktopRuntimeHost.exe") };
+                var app = new DesktopProcessIdentity { Pid = 53002, StartedUtc = born, SessionId = 1, ParentPid = host.Pid, ExecutablePath = appPath };
+                var helper = new DesktopProcessIdentity { Pid = 53003, StartedUtc = born, SessionId = 1, ParentPid = app.Pid,
+                    ExecutablePath = System.IO.Path.GetFullPath(@"fixture\resources\codex.exe") };
+                DateTime now = new DateTime(2026, 1, 1, 0, 1, 0, DateTimeKind.Utc);
+                string session = Guid.NewGuid().ToString("N");
+                Func<DateTime, DesktopSessionState> record = written => new DesktopSessionState { Host = host, App = app, SessionId = session, Generation = 1,
+                    State = "unknown", Reason = "previousInstallationStillRunning", PreviousInstallationIdle = true, CatalogWrittenUtc = written,
+                    OwnedActors = new List<DesktopProcessIdentity> { host, app } };
+                var blockers = new[] { Process(host.Pid, "Integration"), Process(app.Pid, "Desktop"), Process(helper.Pid, "Desktop") };
+                foreach (var blocker in blockers) blocker.CreationTime = creation;
+                Func<DesktopSessionState, DesktopSessionState> find = state => DesktopAutoStart.FindIdlePreviousInstallation(new[] { state }, blockers,
+                    appPath, currentHost, now, actor => true, (child, parent) => child.ParentPid == parent.Pid, pid => pid == helper.Pid ? helper : null);
+
+                var first = find(record(now.AddSeconds(-1)));
+                var latest = find(record(now));
+                Check(first != null && DesktopAutoStart.SameIdlePreviousInstallation(first, latest) && !first.ControlEnabled && !first.Known,
+                    "Two fresh matching idle observations did not allow only the ordinary upgrade Quit.");
+                Check(!DesktopAutoStart.SameIdlePreviousInstallation(first, first) && find(record(now.AddSeconds(-4))) == null,
+                    "A cached or stale host snapshot permitted shutdown.");
+                var busy = record(now); busy.PreviousInstallationIdle = false; busy.ActiveTurns = 2;
+                Check(find(busy) == null && busy.Describe().Contains("回合 2") && !busy.Describe().Contains("自動控制已停用"),
+                    "Busy legacy work was authorized or misreported as disabled control.");
+                blockers[2].Kind = "CLI";
+                Check(find(record(now)) == null, "An independent CLI was accepted.");
+                blockers[2].Kind = "Desktop"; helper.ParentPid = 999;
+                Check(find(record(now)) == null, "An unrelated bundled CLI was accepted.");
+                helper.ParentPid = app.Pid; blockers[2].CreationTime = "20260101000001.000000+000";
+                Check(find(record(now)) == null, "A reused PID was accepted.");
+                blockers[2].CreationTime = creation;
+                var changed = record(now); changed.Generation = 2;
+                Check(!DesktopAutoStart.SameIdlePreviousInstallation(first, find(changed)), "A changed host generation reused the prior observation.");
+            });
             test("Desktop startup launches only after candidate and retained-identity inventories are both empty", delegate
             {
                 var host = Actor(51041); var app = Actor(51042); var dead = Session(host, app);

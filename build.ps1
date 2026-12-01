@@ -16,7 +16,7 @@ foreach ($assembly in @('PresentationFramework.dll', 'PresentationCore.dll', 'Wi
         throw "The .NET Framework WPF assembly $assembly was not found in $wpf. Install or repair .NET Framework 4.8."
     }
 }
-$release = Join-Path $OutputRoot 'release\v1.6.29'
+$release = Join-Path $OutputRoot 'release\v1.6.30'
 New-Item -ItemType Directory -Force -Path $release | Out-Null
 $app = Join-Path $release 'CodexRoster.exe'
 $argsList = @('/nologo', '/target:winexe', '/main:CodexAccountSwitcher.Program', '/platform:x64', '/optimize+', '/codepage:65001',
@@ -29,10 +29,10 @@ $argsList = @('/nologo', '/target:winexe', '/main:CodexAccountSwitcher.Program',
     )
 $accountSources = @('Core.cs', 'SwitchWorkflow.cs', 'UsageModels.cs', 'UsageSession.cs', 'AutoSwitchController.cs') | ForEach-Object { Join-Path $projectRoot "src\Accounts\$_" }
 $runtimeSources = @('ProcessInspector.cs', 'ManagedRuntimeClient.cs', 'ManagedBridge.cs') | ForEach-Object { Join-Path $projectRoot "src\Runtime\$_" }
-$desktopSources = @('DesktopNative.cs', 'DesktopLocalWorkPolicy.cs', 'DesktopArchiveCompatibility.cs', 'DesktopWebSocket.cs', 'DesktopSession.cs', 'DesktopHostProgram.cs', 'ContinuationTicket.cs', 'ContinuationAdmission.cs', 'DesktopAppRelay.cs') | ForEach-Object { Join-Path $projectRoot "src\Desktop\$_" }
+$desktopSources = @('DesktopNative.cs', 'DesktopLocalWorkPolicy.cs', 'DesktopArchiveCompatibility.cs', 'DesktopWebSocket.cs', 'DesktopSession.cs', 'DesktopHostProgram.cs', 'ContinuationTicket.cs', 'ContinuationAdmission.cs', 'DesktopAppRelay.cs', 'DesktopAutoStart.cs') | ForEach-Object { Join-Path $projectRoot "src\Desktop\$_" }
 $desktopSources += (Join-Path $projectRoot 'src\Accounts\ProjectSidebar.cs')
 $desktopSources += (Join-Path $projectRoot 'src\Accounts\LocalCodexSnapshot.cs')
-$appDesktopSources = @('DesktopLauncher.cs', 'DesktopRuntimeCoordinator.cs', 'DesktopAutoStart.cs', 'DesktopConversationClient.cs', 'DesktopContinuationWorkflow.cs') | ForEach-Object { Join-Path $projectRoot "src\Desktop\$_" }
+$appDesktopSources = @('DesktopLauncher.cs', 'DesktopRuntimeCoordinator.cs', 'DesktopConversationClient.cs', 'DesktopContinuationWorkflow.cs') | ForEach-Object { Join-Path $projectRoot "src\Desktop\$_" }
 $testSources = @('SelfTests.cs', 'AccountOrderTests.cs', 'AccountUiTests.cs', 'ProcessInspectorTests.cs', 'SwitchWorkflowTests.cs', 'UsageModelTests.cs', 'UsageSessionTests.cs', 'AutoSwitchTests.cs', 'ManagedRuntimeClientTests.cs', 'ManagedBridgeTests.cs', 'ProjectSidebarTests.cs', 'QuotaResetTests.cs', 'QuotaResetIntegrationTests.cs', 'DesktopNativeTests.cs', 'DesktopLocalWorkPolicyTests.cs', 'DesktopWebSocketTests.cs', 'DesktopSessionTests.cs', 'DesktopAutoStartTests.cs', 'ContinuationTicketTests.cs', 'ContinuationAdmissionTests.cs', 'DesktopConversationClientTests.cs', 'DesktopContinuationWorkflowTests.cs', 'DesktopAppRelayTests.cs') | ForEach-Object { Join-Path $projectRoot "tests\suites\$_" }
 $argsList += $accountSources
 $argsList += $runtimeSources

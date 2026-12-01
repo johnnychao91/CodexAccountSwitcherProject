@@ -17,6 +17,7 @@ namespace CodexAccountSwitcher
         private string lastDiagnosticKey;
         public DesktopSessionClient Desktop { get; private set; }
         public bool DesktopWasRunning { get; private set; }
+        private bool previousDesktopClosed;
         public bool HadManagedDesktop { get { return Desktop.HadManagedDesktop; } }
 
         public RuntimeCoordinator(string storage, string home)
@@ -79,10 +80,11 @@ namespace CodexAccountSwitcher
             Func<CancellationToken, Task<bool>> recoverClosedBackend)
         {
             DesktopWasRunning = false;
+            previousDesktopClosed = false;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var ownerExitClock = new System.Diagnostics.Stopwatch();
             DesktopSessionState previousClosing = null;
-            bool recoveredClosedBackend = false;
+            bool recoveredClosedBackend = false, previousQuitAttempted = false;
             while (true)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -91,8 +93,19 @@ namespace CodexAccountSwitcher
                 inspection.AdditionalStatus.AddRange(desktops.Select(s => s.Describe()));
                 RecordSwitchDiagnostic("waiting", inspection, desktops);
                 if (inspection.Unmanaged.Any(p => p.Kind == "Desktop") || desktops.Any(s => s.OwnerExitCleanup || DesktopNative.Same(s.App))) DesktopWasRunning = true;
-                if (status != null) status(inspection.Describe());
+                if (status != null) status((previousQuitAttempted && !previousDesktopClosed ?
+                    "舊版 Codex 尚未接受正常退出，會繼續等待。\n" : "") + inspection.Describe());
                 if (MayBeginShutdown(inspection, desktops, allowInterrupt)) break;
+                if (!previousQuitAttempted && desktops.Any(s => s.Reason == "previousInstallationStillRunning"))
+                {
+                    var quit = await Desktop.TryQuitPreviousInstallationAsync(Installation.DesktopExe(), cancellation).ConfigureAwait(false);
+                    if (quit != null)
+                    {
+                        previousQuitAttempted = true;
+                        previousDesktopClosed = quit.Success;
+                        if (quit.Success) continue;
+                    }
+                }
                 if (!recoveredClosedBackend && recoverClosedBackend != null && inspection.Unmanaged.Count > 0 && inspection.Unmanaged.Count <= 2 &&
                     inspection.Unmanaged.Any(p => p.Kind == "Desktop") && await recoverClosedBackend(cancellation).ConfigureAwait(false))
                 {
@@ -212,6 +225,12 @@ namespace CodexAccountSwitcher
                 else await Desktop.EnableAndLaunchAsync(executable, CancellationToken.None).ConfigureAwait(false);
             }
             else Installation.Launch(executable);
+            previousDesktopClosed = false;
+        }
+        public async Task RestoreAfterAbortedSwitchAsync(string executable, bool reopenUnmanagedDesktop = false)
+        {
+            await RestoreAsync().ConfigureAwait(false);
+            if (previousDesktopClosed || reopenUnmanagedDesktop) await LaunchDesktopAsync(executable).ConfigureAwait(false);
         }
     }
 

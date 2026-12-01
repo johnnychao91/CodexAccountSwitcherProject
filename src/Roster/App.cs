@@ -265,7 +265,7 @@ namespace CodexAccountSwitcher
                 Launch = async delegate { Refresh(); await runtimes.RestoreAsync(); if (runtimes.DesktopWasRunning) await runtimes.LaunchDesktopAsync(Installation.DesktopExe()); },
                 ContinueAfterSwitch = (target, token) => continuation.ContinueAsync(target, token),
                 CancelContinuation = continuation.CancelAsync,
-                RestoreRuntimes = runtimes.RestoreAsync, UtcNow = () => DateTimeOffset.UtcNow
+                RestoreRuntimes = () => runtimes.RestoreAfterAbortedSwitchAsync(Installation.DesktopExe()), UtcNow = () => DateTimeOffset.UtcNow
             });
             automatic.Changed += delegate
             {
@@ -557,7 +557,7 @@ namespace CodexAccountSwitcher
                     desktopConnected = connected.Count > 0;
                     if (desktopConnected)
                         desktopConnectionText = connected.All(s => s.Known) ? (connected.All(s => s.Idle) ? "已連線，閒置" : "已連線，忙碌") : "已連線，工作狀態尚待確認";
-                    else if (states.Any(s => s.Reason == "previousInstallationStillRunning")) desktopConnectionText = "等待正常 Quit，接續新版控制";
+                    else if (states.Any(s => s.Reason == "previousInstallationStillRunning")) desktopConnectionText = "等待舊版工作完成後接手";
                     else if (states.Any(s => s.State == "quiesced" && s.ControlEnabled)) desktopConnectionText = "已暫停，等待恢復";
                     else if (!desktopStartupTimer.IsEnabled) desktopConnectionText = "尚未連線";
                 }
@@ -591,8 +591,10 @@ namespace CodexAccountSwitcher
                         Window.OwnedWindows.Cast<Window>().Any(w => w.IsVisible)) return;
                     if (decision == DesktopAutoStartDecision.WaitingForExit)
                     {
+                        bool previousInstallation = states.Any(s => s.Reason == "previousInstallationStillRunning");
                         desktopConnectionText = desktopConnected ? "已連線，其他 Codex 仍在運作" :
-                            startupQuitRequested ? "等待 Codex 收尾或從選單結束" : "等待現有 Codex 正常退出";
+                            startupQuitRequested ? "等待 Codex 收尾或從選單結束" :
+                            previousInstallation ? "等待舊版工作完成後接手" : "等待現有 Codex 正常退出";
                         if (!desktopConnected && processes.Count > 0 && processes.Count <= 2)
                         {
                             bool recovered = false;
@@ -603,8 +605,9 @@ namespace CodexAccountSwitcher
                             }, preserveMonitoring: true);
                             if (recovered) return;
                         }
-                        if (!desktopConnected && !startupQuitRequested && processes.Count > 0 && processes.All(p => p.Kind == "Desktop"))
-                            await RunManual(() => TryQuitUnmanagedDesktop(deadline.Token), preserveMonitoring: true);
+                        if (!desktopConnected && !startupQuitRequested && processes.Count > 0 &&
+                            (previousInstallation || processes.All(p => p.Kind == "Desktop")))
+                            await RunManual(() => TryQuitUnmanagedDesktop(deadline.Token, previousInstallation), preserveMonitoring: true);
                         return;
                     }
                     await RunManual(() => StartDesktopControlCore(), preserveMonitoring: true);
@@ -614,9 +617,11 @@ namespace CodexAccountSwitcher
             catch { desktopConnected = false; desktopStartupTimer.Stop(); desktopConnectionText = "自動啟動尚未完成，請從桌面控制檢查"; }
             finally { desktopAutoStartChecking = false; UpdateDesktopControlIndicator(); }
         }
-        private async Task TryQuitUnmanagedDesktop(CancellationToken token)
+        private async Task TryQuitUnmanagedDesktop(CancellationToken token, bool previousInstallation)
         {
-            var quit = await RequestUnmanagedDesktopQuit(token, rememberStartupOwner: true);
+            var quit = previousInstallation ?
+                await Task.Run(() => runtimes.Desktop.TryQuitPreviousInstallationAsync(Installation.DesktopExe(), token), token) :
+                await RequestUnmanagedDesktopQuit(token, rememberStartupOwner: true);
             if (quit == null) return;
             startupQuitRequested = true;
             if (!quit.Success)
@@ -1167,7 +1172,7 @@ namespace CodexAccountSwitcher
                 if (desktop == null || !File.Exists(desktop)) desktop = Installation.DesktopExe();
                 waiting = true;
                 Status("正在檢查工作狀態。確認閒置後，會自動關閉受管 Codex 後端並套用選取帳號。");
-                    var quit = await RequestUnmanagedDesktopQuit(cancellation.Token, rememberStartupOwner: true);
+                var quit = await RequestUnmanagedDesktopQuit(cancellation.Token, rememberStartupOwner: true);
                 closedUnmanaged = quit != null && quit.Success;
                 await runtimes.WaitForManualExitAsync(
                     text => Window.Dispatcher.Invoke(new Action(() => Status("尚未套用選取帳號。\n" + text + "\n手動切換會等待對話與背景工作結束，再自動關閉受管後端；可按取消。"))), cancellation.Token, TryRecoverStartupBackend);
@@ -1201,8 +1206,7 @@ namespace CodexAccountSwitcher
             {
                 try
                 {
-                    await runtimes.RestoreAsync();
-                    if (closedUnmanaged) await runtimes.LaunchDesktopAsync(desktop);
+                    await runtimes.RestoreAfterAbortedSwitchAsync(desktop, closedUnmanaged);
                 }
                 catch { manualFailed = true; Status("程式恢復未完成，請檢查桌面整合或手動重新載入 VS Code。"); }
             }

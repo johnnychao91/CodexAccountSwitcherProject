@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 
 namespace CodexAccountSwitcher
@@ -91,6 +92,70 @@ namespace CodexAccountSwitcher
                 return false;
             result = new DateTimeOffset(clock, TimeSpan.FromMinutes(value[21] == '-' ? -minutes : minutes));
             return true;
+        }
+        internal static DesktopSessionState FindIdlePreviousInstallation(IList<DesktopSessionState> states, IList<ProcessBlocker> blockers,
+            string appExecutable, string currentHostExecutable, DateTime now, Func<DesktopProcessIdentity, bool> live,
+            Func<DesktopProcessIdentity, DesktopProcessIdentity, bool> descendant, Func<int, DesktopProcessIdentity> identify)
+        {
+            if (states == null || states.Count != 1 || blockers == null || live == null || descendant == null || identify == null) return null;
+            var state = states[0];
+            if (state == null || state.Reason != "previousInstallationStillRunning" || !state.PreviousInstallationIdle || state.Generation < 1 ||
+                state.CatalogWrittenUtc > now || now - state.CatalogWrittenUtc > TimeSpan.FromSeconds(3) || state.Host == null || state.App == null ||
+                state.OwnedActors == null || !String.Equals(state.App.ExecutablePath, appExecutable, StringComparison.OrdinalIgnoreCase) ||
+                !IsEarlierReleaseHost(state.Host.ExecutablePath, currentHostExecutable) || !live(state.Host) || !live(state.App) ||
+                !descendant(state.App, state.Host)) return null;
+
+            // WMI must agree with every live identity in the catalog. A second App,
+            // independent CLI/IDE, or PID reuse vetoes the native Quit request.
+            var owned = state.OwnedActors.Where(live).ToArray();
+            if (owned.Select(actor => actor.Pid).Distinct().Count() != owned.Length ||
+                !owned.Any(actor => DesktopNative.Equal(actor, state.Host)) || !owned.Any(actor => DesktopNative.Equal(actor, state.App)) ||
+                blockers.Any(blocker => blocker == null) || blockers.Select(blocker => blocker.Pid).Distinct().Count() != blockers.Count ||
+                owned.Any(actor => !blockers.Any(blocker => blocker.Pid == actor.Pid))) return null;
+            var byPid = owned.ToDictionary(actor => actor.Pid);
+            var quitActors = new List<DesktopProcessIdentity>();
+            string bundledCli = Path.Combine(Path.GetDirectoryName(appExecutable), "resources", "codex.exe");
+            foreach (var blocker in blockers)
+            {
+                if (blocker.Kind != (blocker.Pid == state.Host.Pid ? "Integration" : "Desktop")) return null;
+                DesktopProcessIdentity actor;
+                if (!byPid.TryGetValue(blocker.Pid, out actor))
+                {
+                    // Native App-owned helpers such as exec-server are outside the
+                    // managed catalog. Only the exact bundled CLI directly owned by
+                    // this App can be left to the App's normal shutdown lifecycle.
+                    actor = identify(blocker.Pid);
+                    if (actor == null || actor.ParentPid != state.App.Pid || !String.Equals(actor.ExecutablePath, bundledCli, StringComparison.OrdinalIgnoreCase) ||
+                        !live(actor) || !descendant(actor, state.App)) return null;
+                }
+                DateTimeOffset started, reported;
+                if (actor.SessionId != state.Host.SessionId ||
+                    !DateTimeOffset.TryParse(actor.StartedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out started) ||
+                    !TryReadWmiCreation(blocker.CreationTime, out reported) || started.UtcDateTime.Ticks / 10 != reported.UtcDateTime.Ticks / 10) return null;
+                quitActors.Add(actor);
+            }
+            state.PreviousInstallationQuitActors = quitActors.ToArray();
+            return state;
+        }
+        internal static bool SameIdlePreviousInstallation(DesktopSessionState first, DesktopSessionState latest)
+        {
+            return latest != null && first.SessionId == latest.SessionId && first.Generation == latest.Generation &&
+                latest.CatalogWrittenUtc > first.CatalogWrittenUtc && DesktopNative.Equal(first.Host, latest.Host) &&
+                DesktopNative.Equal(first.App, latest.App) && first.PreviousInstallationQuitActors.Length == latest.PreviousInstallationQuitActors.Length &&
+                first.PreviousInstallationQuitActors.All(actor => latest.PreviousInstallationQuitActors.Any(other => DesktopNative.Equal(actor, other)));
+        }
+        private static bool IsEarlierReleaseHost(string previousHost, string currentHost)
+        {
+            if (!String.Equals(Path.GetFileName(previousHost), "DesktopRuntimeHost.exe", StringComparison.OrdinalIgnoreCase)) return false;
+            var previous = new DirectoryInfo(Path.GetDirectoryName(previousHost));
+            var current = new DirectoryInfo(Path.GetDirectoryName(currentHost));
+            Version previousVersion, currentVersion;
+            return previous.Parent != null && current.Parent != null &&
+                String.Equals(previous.Parent.Name, "release", StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(previous.Parent.FullName, current.Parent.FullName, StringComparison.OrdinalIgnoreCase) &&
+                previous.Name.StartsWith("v", StringComparison.OrdinalIgnoreCase) && current.Name.StartsWith("v", StringComparison.OrdinalIgnoreCase) &&
+                Version.TryParse(previous.Name.Substring(1), out previousVersion) && Version.TryParse(current.Name.Substring(1), out currentVersion) &&
+                previousVersion < currentVersion;
         }
         internal static DesktopProcessIdentity FindSoleBackend(IList<ProcessBlocker> blockers, IList<DesktopProcessIdentity> actors, DesktopPackageTarget target,
             DesktopProcessIdentity host = null)

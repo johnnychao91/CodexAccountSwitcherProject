@@ -50,12 +50,16 @@ namespace CodexAccountSwitcher
         public int? BackendExitCode { get; set; }
         public DesktopSessionState() { ProtocolVersion = 1; OwnedActors = new List<DesktopProcessIdentity>(); }
         internal bool RetirementRecorded { get; set; }
+        internal bool PreviousInstallationIdle { get; set; }
+        internal DateTime CatalogWrittenUtc { get; set; }
+        internal DesktopProcessIdentity[] PreviousInstallationQuitActors { get; set; }
         internal bool IsRetiringOwner { get { return RetirementRecorded || OwnerExitCleanup && State == "ownerExitCleanup"; } }
         internal bool CanRecoverOwnerExit
         { get { return State == "ownerExitCleanup" && OwnerExitCleanup && AppExitConfirmed && ControlEnabled; } }
         public string Describe()
         {
             string detail = OwnerExitCleanup && State != "exited" ? "舊桌面視窗已退出，正在等待它的 Codex 後端結束" :
+                Reason == "previousInstallationStillRunning" ? PreviousInstallationDetail() :
                 BackendExitCode.HasValue ? "受管後端已退出（代碼 " + BackendExitCode.Value + "），請正常 Quit 後重新啟用" :
                 Reason == "desktopStatusTimeout" || Reason == "desktopStatusRejected" || Reason == "desktopStatusUnavailable" ? UnknownDetail() :
                 !ControlEnabled ? (Reason == "localWorkPolicyChanged" ? "Local Work 選項已變更，請正常 Quit 後重新開啟受管桌面" : "自動控制已停用，請從 Codex 選單正常 Quit") : !Known ? UnknownDetail() :
@@ -63,6 +67,12 @@ namespace CodexAccountSwitcher
                 Idle ? "閒置" : "忙碌，執行中回合 " + ActiveTurns + "、待處理要求 " + PendingRequests + "、背景工作 " + BackgroundTerminals;
             if (ControlEnabled && Reason == "localWorkPolicyChanged") detail += "，下次重開時套用 Local Work 設定";
             return "桌面控制：" + detail + "。";
+        }
+        private string PreviousInstallationDetail()
+        {
+            if (ActiveTurns != 0 || PendingRequests != 0 || BackgroundTerminals != 0)
+                return "等待舊版 Codex 工作完成（回合 " + ActiveTurns + "、待處理要求 " + PendingRequests + "、背景工作 " + BackgroundTerminals + "）後接手";
+            return "正在確認舊版 Codex 已閒置，安全退出後會由目前版本接手";
         }
         private string UnknownDetail()
         {
@@ -131,6 +141,11 @@ namespace CodexAccountSwitcher
         private static extern bool ReadMetadataInformation(SafeFileHandle file, out MetadataFileInformation information);
         internal static string ReadPrivateText(string path)
         {
+            DateTime ignored;
+            return ReadPrivateText(path, out ignored);
+        }
+        private static string ReadPrivateText(string path, out DateTime writtenUtc)
+        {
             string fullPath = Path.GetFullPath(path);
             ManagedBridge.EnsureNoReparsePoint(Path.GetDirectoryName(fullPath));
             SafeFileHandle opened = null;
@@ -154,6 +169,7 @@ namespace CodexAccountSwitcher
                     (information.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0 ||
                     information.SizeHigh != 0 || information.SizeLow > MaximumMetadataBytes)
                     throw new IOException("Invalid desktop integration metadata.");
+                writtenUtc = DateTime.FromFileTimeUtc(((long)information.WrittenHigh << 32) | information.WrittenLow);
                 VerifySecurity(stream.GetAccessControl());
                 // The additional byte also rejects a file that grows after the first
                 // size check. A concurrent replacement cannot change the opened file.
@@ -321,7 +337,8 @@ namespace CodexAccountSwitcher
         }
         internal static DesktopSessionState ReadSnapshot(string path)
         {
-            string text = ReadPrivateText(path); var raw = ManagedBridge.Parse(text);
+            DateTime writtenUtc;
+            string text = ReadPrivateText(path, out writtenUtc); var raw = ManagedBridge.Parse(text);
             // Older hosts could retain their private quiesced transaction after the
             // public proof was lost. Validate every structural/security field first,
             // then downgrade that historic state; never manufacture idle/exit proof.
@@ -335,7 +352,9 @@ namespace CodexAccountSwitcher
                 raw["Reason"] = "desktopQuiescenceProofLost";
             }
             ValidateSnapshot(raw);
-            return new JavaScriptSerializer { MaxJsonLength = 131072 }.Deserialize<DesktopSessionState>(ManagedBridge.Encode(raw));
+            var snapshot = new JavaScriptSerializer { MaxJsonLength = 131072 }.Deserialize<DesktopSessionState>(ManagedBridge.Encode(raw));
+            snapshot.CatalogWrittenUtc = writtenUtc;
+            return snapshot;
         }
     }
 
@@ -450,10 +469,11 @@ namespace CodexAccountSwitcher
                     record.RetirementRecorded = record.OwnerExitCleanup && record.State == "ownerExitCleanup";
                     if (!CurrentInstallation(record))
                     {
-                        // An older installation authenticates only its original controller. Its
-                        // private catalog may identify blockers, but never grants this controller
-                        // permission to query its pipe or exempt any of its actors from guards.
+                        // A prior host's private catalog can support a normal App quit,
+                        // but cannot authorize its pipe or exempt actors from switch guards.
                         if (!DesktopNative.Same(record.Host) && !record.OwnedActors.Any(DesktopNative.Same)) continue;
+                        record.PreviousInstallationIdle = record.Known && record.Idle && record.TransportReady &&
+                            record.State == "running" && !record.BackendExitCode.HasValue && !record.OwnerExitCleanup;
                         record.Known = record.Idle = record.ControlEnabled = false;
                         record.AllBackendsExited = record.AppExitConfirmed = record.RecoveryAccepted = false;
                         record.State = "unknown"; record.Reason = "previousInstallationStillRunning";
@@ -465,6 +485,23 @@ namespace CodexAccountSwitcher
                 { throw new UserError("無法驗證桌面整合記錄（" + error.GetType().Name + "／" + unchecked((uint)error.HResult).ToString("X8") + "），已停止切換。請重新整理後再試。"); }
             }
             return result;
+        }
+        internal async Task<DesktopShutdownResult> TryQuitPreviousInstallationAsync(string appExe, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!ControlRequested || String.IsNullOrEmpty(appExe)) return null;
+            Func<DesktopSessionState> read = () => DesktopAutoStart.FindIdlePreviousInstallation(Records(), inspect(), appExe,
+                hostExecutable, DateTime.UtcNow, DesktopNative.Same, DesktopNative.IsDescendant, DesktopNative.Identity);
+            var first = read();
+            if (first == null) return null;
+            validatePrerequisites(appExe);
+            // Require two independent host publications. The native Quit request
+            // remains non-forcing and the switch still waits for every actor to exit.
+            await Task.Delay(1000, cancellation).ConfigureAwait(false);
+            var latest = read();
+            cancellation.ThrowIfCancellationRequested();
+            if (!ControlRequested || !DesktopAutoStart.SameIdlePreviousInstallation(first, latest)) return null;
+            return DesktopNative.Shutdown(latest.App);
         }
         private bool CurrentInstallation(DesktopSessionState record)
         {
@@ -516,8 +553,7 @@ namespace CodexAccountSwitcher
             {
                 cancellation.ThrowIfCancellationRequested();
                 validatePrerequisites(appExe);
-                if (status != null) status("偵測到舊版桌面整合，正在撤銷舊控制並等候正常退出。請保持切換器開啟，再從 Codex 選單選「結束 ChatGPT / Quit」。");
-                await DisableAsync(cancellation).ConfigureAwait(false);
+                if (status != null) status("偵測到舊版桌面整合，正在等候舊版 Codex 正常退出。");
                 await EnableAndLaunchAsync(appExe, status, cancellation, recoverClosedBackend).ConfigureAwait(false);
                 return;
             }
