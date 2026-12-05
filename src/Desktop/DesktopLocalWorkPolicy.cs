@@ -29,6 +29,10 @@ namespace CodexAccountSwitcher
         private const string November21ArchiveSha256 = "2334574ABBF17086F34F60C228D2A32FC18DDB4044477771DB6763023299A871";
         private const long November21StoreUpdateArchiveLength = 443800006;
         private const string November21StoreUpdateArchiveSha256 = "8A437AAD94098770C1BF5FD5385C204E162B62C6D7917F688741D74E05BABE90";
+        private const long November24ArchiveLength = 402894214;
+        private const string November24ArchiveSha256 = "7B5175D7932E26F8FCA91FB0B25BC85E424304CE368C8CE21A68B1BE2C174B28";
+        private const long Package6357ArchiveLength = 402897535;
+        private const string Package6357ArchiveSha256 = "C524092E7DF40F372081771FE2AFE1B2FDF4920C6DF014C5432B4517A5330BA0";
         private const string UnsupportedVersion = "目前 Codex 桌面版本尚未通過 Local Work 封鎖相容性驗證。請先關閉 Local Work 封鎖選項，或更新切換器後再啟動受管桌面。";
 
         [StructLayout(LayoutKind.Sequential)]
@@ -57,6 +61,8 @@ namespace CodexAccountSwitcher
             if (length == November20ArchiveLength) return November20ArchiveSha256;
             if (length == November21ArchiveLength) return November21ArchiveSha256;
             if (length == November21StoreUpdateArchiveLength) return November21StoreUpdateArchiveSha256;
+            if (length == November24ArchiveLength) return November24ArchiveSha256;
+            if (length == Package6357ArchiveLength) return Package6357ArchiveSha256;
             return null;
         }
 

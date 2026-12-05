@@ -23,6 +23,17 @@ namespace CodexAccountSwitcher
         private const string November21StoreUpdateApp = "21C2EAC7703B43611392234738F669A8AF23907585B231EBDE54CA3CB104CC82";
         private const string November21StoreUpdateCli = "4069ACDD8D101830F63EA5E2775883BFECF8A152AE87EE1B0EF9F14204F850F9";
         private const string November21StoreUpdateContents = "3FB5ED60A7E61CE656B6D2359151D2A981F4CE925518D4FD274AAED97258964E";
+        private const string November24App = "EC582ED60D5A3F22F72A392D93F667F3964F0FBB196785B9B8BECB6E14B0CD99";
+        private const string November24Cli = "6C5BB28FC2D290B649A060E4A88498511D0DF9E51321781573B685EA20835A7E";
+        private const string November24Contents = "2ED0191509D9EAA1544296EB22086A74988FC7E88023AEB245748FDDF698C937";
+        private const string Package6357App = "3FAF2E19AC473CFFEE6B2B27199BD922B5AEDEB3C9F5B7C73F2F488F3824BBB3";
+        private const string Package6357Cli = "2A1EC3F1DD463FD30224BE4C0C67D3FE83D3D863A3D7539CCAD366952436D2AA";
+        private const string Package6357Contents = "94B32E777ACF2E4F174053C834AC1BF228041ADA508F8159E3515C449165D84B";
+        private const string Package13983App = "3A79FD7B59256A5C82AB449AEB5CB665D075BE007621EE62A500B40F9097B612";
+        private const string Package13983Cli = "6C6B97A54DB72D435DAD217F7A428ADD2B40318F4CB077409AD1945BD7923541";
+        private const string Package13983Contents = "5B2F6BEFEAD9CE94B2E99E7D776B1BB257FE3604A75251E30E79DB4702E84F1A";
+        private const long Package13983WebviewLength = 374771629;
+        private const string Package13983WebviewSha256 = "5609FFC31BE92C3FEA3193BEC625386595BDB74B84C48916C096D6EBE191C578";
         private static readonly byte[] PngSignature = { 137, 80, 78, 71, 13, 10, 26, 10 };
 
         internal static bool Matches(Stream archive, string archivePath, DesktopPackageTarget target, bool allowLocalWorkOnly)
@@ -31,10 +42,12 @@ namespace CodexAccountSwitcher
                 return false;
             string app = FileDigest(target.AppExecutable);
             if (app != ReviewedApp && app != November20App &&
-                !(allowLocalWorkOnly && (app == November21App || app == November21StoreUpdateApp))) return false;
+                !(allowLocalWorkOnly && (app == November21App || app == November21StoreUpdateApp || app == November24App ||
+                    app == Package6357App || app == Package13983App))) return false;
             string cli = FileDigest(target.CliExecutable);
             string expected = ExpectedContents(app, cli, allowLocalWorkOnly);
-            return expected != null && Fingerprint(archive, archivePath + ".unpacked") == expected;
+            return expected != null && Fingerprint(archive, archivePath + ".unpacked") == expected &&
+                (app != Package13983App || MatchesSplitWebview(archivePath));
         }
 
         internal static string ExpectedContents(string app, string cli, bool allowLocalWorkOnly = false)
@@ -43,7 +56,20 @@ namespace CodexAccountSwitcher
             if (app == November20App && cli == November20Cli) return November20Contents;
             if (allowLocalWorkOnly && app == November21App && cli == November21Cli) return November21Contents;
             if (allowLocalWorkOnly && app == November21StoreUpdateApp && cli == November21StoreUpdateCli) return November21StoreUpdateContents;
+            if (allowLocalWorkOnly && app == November24App && cli == November24Cli) return November24Contents;
+            if (allowLocalWorkOnly && app == Package6357App && cli == Package6357Cli) return Package6357Contents;
+            if (allowLocalWorkOnly && app == Package13983App && cli == Package13983Cli) return Package13983Contents;
             return null;
+        }
+
+        internal static bool MatchesSplitWebview(string archivePath)
+        {
+            // Package 13983 loads the renderer from a separate archive next to app.asar.
+            string webview = Path.Combine(Path.GetDirectoryName(archivePath), "webview.asar");
+            if (!File.Exists(webview)) return false;
+            using (var stream = OpenRegularFile(webview))
+            using (var sha = SHA256.Create())
+                return stream.Length == Package13983WebviewLength && Hex(sha.ComputeHash(stream)) == Package13983WebviewSha256;
         }
 
         internal static string Fingerprint(Stream archive, string unpackedRoot)

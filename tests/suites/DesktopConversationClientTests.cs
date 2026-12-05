@@ -94,6 +94,76 @@ namespace CodexAccountSwitcher
                     DesktopArchiveCompatibility.ExpectedContents(app, cli) == null,
                     "A normalized Local Work-only archive incorrectly authorized continuation.");
             });
+            test("Package 13983 requires the separate renderer and grants only Local Work compatibility", delegate
+            {
+                const string app = "3A79FD7B59256A5C82AB449AEB5CB665D075BE007621EE62A500B40F9097B612";
+                const string cli = "6C6B97A54DB72D435DAD217F7A428ADD2B40318F4CB077409AD1945BD7923541";
+                const string mainArchiveHash = "3242972EDAA620CCB7D50A7BD5CC6C62815D0334ADE4303808911E483AE8AED9";
+                var mainArchiveDigest = new byte[32];
+                for (int i = 0; i < mainArchiveDigest.Length; i++)
+                    mainArchiveDigest[i] = Convert.ToByte(mainArchiveHash.Substring(i * 2, 2), 16);
+                Check(Rejected(() => DesktopLocalWorkPolicy.ValidateArchiveDigest(25459599, mainArchiveDigest)),
+                    "The main archive hash alone authorized the split package.");
+                Check(DesktopArchiveCompatibility.ExpectedContents(app, cli, true) ==
+                    "5B2F6BEFEAD9CE94B2E99E7D776B1BB257FE3604A75251E30E79DB4702E84F1A" &&
+                    DesktopArchiveCompatibility.ExpectedContents(app, cli) == null &&
+                    DesktopArchiveCompatibility.ExpectedContents(app, app, true) == null,
+                    "The split package allowed continuation or a mismatched CLI.");
+
+                string directory = Path.Combine(Path.GetTempPath(), "RosterSplitPackage-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                string archive = Path.Combine(directory, "app.asar");
+                string renderer = Path.Combine(directory, "webview.asar");
+                try
+                {
+                    Check(!DesktopArchiveCompatibility.MatchesSplitWebview(archive), "A missing renderer was accepted.");
+                    File.WriteAllText(renderer, "synthetic renderer");
+                    Check(!DesktopArchiveCompatibility.MatchesSplitWebview(archive), "A mismatched renderer was accepted.");
+                }
+                finally
+                {
+                    File.Delete(renderer);
+                    Directory.Delete(directory);
+                }
+            });
+            test("Package 6357 verifies Local Work without authorizing desktop continuation", delegate
+            {
+                const long length = 402897535;
+                const string hash = "C524092E7DF40F372081771FE2AFE1B2FDF4920C6DF014C5432B4517A5330BA0";
+                const string app = "3FAF2E19AC473CFFEE6B2B27199BD922B5AEDEB3C9F5B7C73F2F488F3824BBB3";
+                const string cli = "2A1EC3F1DD463FD30224BE4C0C67D3FE83D3D863A3D7539CCAD366952436D2AA";
+                const string previousCli = "6C5BB28FC2D290B649A060E4A88498511D0DF9E51321781573B685EA20835A7E";
+                var digest = new byte[32];
+                for (int i = 0; i < digest.Length; i++) digest[i] = Convert.ToByte(hash.Substring(i * 2, 2), 16);
+                DesktopLocalWorkPolicy.ValidateArchiveDigest(length, digest);
+                Check(Rejected(() => DesktopContinuationCompatibility.ValidateArchiveDigest(length, digest)), "Package 6357 authorized legacy continuation.");
+                digest[0] ^= 1;
+                Check(Rejected(() => DesktopLocalWorkPolicy.ValidateArchiveDigest(length, digest)), "An altered 6357 archive was accepted.");
+                Check(DesktopArchiveCompatibility.ExpectedContents(app, cli, true) ==
+                    "94B32E777ACF2E4F174053C834AC1BF228041ADA508F8159E3515C449165D84B" &&
+                    DesktopArchiveCompatibility.ExpectedContents(app, cli) == null &&
+                    DesktopArchiveCompatibility.ExpectedContents(app, previousCli, true) == null,
+                    "The normalized 6357 package allowed legacy continuation or a mismatched executable.");
+            });
+            test("Package 5083 allows only the reviewed Local Work archive and binary fingerprints", delegate
+            {
+                const long length = 402894214;
+                const string hash = "7B5175D7932E26F8FCA91FB0B25BC85E424304CE368C8CE21A68B1BE2C174B28";
+                const string app = "EC582ED60D5A3F22F72A392D93F667F3964F0FBB196785B9B8BECB6E14B0CD99";
+                const string cli = "6C5BB28FC2D290B649A060E4A88498511D0DF9E51321781573B685EA20835A7E";
+                const string previousCli = "4069ACDD8D101830F63EA5E2775883BFECF8A152AE87EE1B0EF9F14204F850F9";
+                var digest = new byte[32];
+                for (int i = 0; i < digest.Length; i++) digest[i] = Convert.ToByte(hash.Substring(i * 2, 2), 16);
+                DesktopLocalWorkPolicy.ValidateArchiveDigest(length, digest);
+                Check(Rejected(() => DesktopContinuationCompatibility.ValidateArchiveDigest(length, digest)), "Package 5083 authorized legacy continuation.");
+                digest[0] ^= 1;
+                Check(Rejected(() => DesktopLocalWorkPolicy.ValidateArchiveDigest(length, digest)), "An altered 5083 archive was accepted.");
+                Check(DesktopArchiveCompatibility.ExpectedContents(app, cli, true) ==
+                    "2ED0191509D9EAA1544296EB22086A74988FC7E88023AEB245748FDDF698C937" &&
+                    DesktopArchiveCompatibility.ExpectedContents(app, cli) == null &&
+                    DesktopArchiveCompatibility.ExpectedContents(app, previousCli, true) == null,
+                    "The normalized 5083 package allowed legacy continuation or a mismatched executable.");
+            });
             test("Package 4957 keeps Local Work protection independent from desktop continuation", delegate
             {
                 const long length = 443800006;

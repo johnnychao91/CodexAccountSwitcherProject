@@ -434,7 +434,9 @@ namespace CodexAccountSwitcher
         }
         public void SetControlRequested(bool value)
         {
-            var config = ReadConfiguration(); config.ControlRequested = value;
+            var config = ReadConfiguration();
+            if (config.ControlRequested == value && (value || !config.Enabled)) return;
+            config.ControlRequested = value;
             // Requested mode is a durable user preference, never a substitute for the
             // first-enable guard, an authorization generation, or a live status proof.
             if (!value) config.Enabled = false;

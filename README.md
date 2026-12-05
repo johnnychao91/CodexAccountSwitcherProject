@@ -1,6 +1,6 @@
 # Codex Roster
 
-Windows 原生、繁體中文的本機帳號管理小工具。使用 Windows 10 / 11 x64 與 .NET Framework 4.8，無須安裝 Python、Node.js 或額外套件。從 GitHub 取得原始碼後，雙擊根目錄的「Codex帳號切換器.cmd」即可開啟；若缺少執行檔或設定檔，啟動器會先自動建置。也可手動執行 `powershell -ExecutionPolicy Bypass -File .\build.ps1`，再開啟 `release\v1.6.30\CodexRoster.exe`。
+Windows 原生、繁體中文的本機帳號管理小工具。使用 Windows 10 / 11 x64 與 .NET Framework 4.8，無須安裝 Python、Node.js 或額外套件。從 GitHub 取得原始碼後，雙擊根目錄的「Codex帳號切換器.cmd」即可開啟；若缺少執行檔或設定檔，啟動器會先自動建置。也可手動執行 `powershell -ExecutionPolicy Bypass -File .\build.ps1`，再開啟 `release\v1.6.31\CodexRoster.exe`。
 
 ## 新電腦開始使用
 
@@ -10,13 +10,19 @@ Windows 原生、繁體中文的本機帳號管理小工具。使用 Windows 10 
 
 開啟 Roster 時，桌面控制會自動嘗試接管 Codex。要依額度切換帳號，可勾選「自動切換帳號」。「進階選項」提供自動續跑、工作狀態與 VS Code 整合。
 
+## v1.6.31
+
+- 適配 Codex **26.1123.13983.0**。切換器會核對桌面主程式和獨立的網頁介面封存檔。隨附 CLI 和 Local Work 封鎖已通過隔離驗證。此版仍需回原對話手動續跑。
+
 ## v1.6.30
 
 - 桌面控制開啟時，Roster 升級、手動切換或自動切換會等待舊版受管桌面工作完成。確認閒置和程序歸屬後，會要求 Codex 正常退出，等舊版程序都退出再繼續。進度會顯示舊版工作狀態。
+- 適配 Codex **26.1120.6357.0**。隨附 CLI 和 Local Work 封鎖已通過驗證。此版 Codex 暫不支援切換器的桌面自動續跑，可在帳號切換完成後回原對話手動續跑。
 
 ## v1.6.29
 
 - 手動與自動切換帳號後，受管 Codex 後端使用與桌面 App 相同的啟動目錄。自動續跑會保留原對話的工作區根目錄和既有 sandbox 權限。
+- 適配 Codex **26.1120.5083.0**。新版隨附 CLI 通過啟動預檢與後端退出驗證，Local Work 封鎖已通過套件核對。此版桌面暫不支援切換器的自動續跑，可在帳號切換完成後回原對話手動續跑。
 
 ## v1.6.28
 
@@ -82,7 +88,7 @@ Windows 原生、繁體中文的本機帳號管理小工具。使用 Windows 10 
 
 ```powershell
 $zip = Join-Path (Get-Location) 'codex-history-restore.zip'
-$result = Start-Process .\release\v1.6.30\CodexRoster.exe -ArgumentList '--export-history', 'latest', ('"' + $zip + '"') -WindowStyle Hidden -Wait -PassThru
+$result = Start-Process .\release\v1.6.31\CodexRoster.exe -ArgumentList '--export-history', 'latest', ('"' + $zip + '"') -WindowStyle Hidden -Wait -PassThru
 $result.ExitCode
 ```
 
@@ -368,7 +374,7 @@ v1.3.1 期間的桌面研究原型曾使用真正 App 通過「閒置查詢 → 
 
 此整合可選用，限本機 Windows 原生 Codex 後端；不支援 Remote / WSL 視窗。安裝擴充套件本身不會啟用控制。
 
-1. 在 Roster 展開「進階選項」，選「VS Code 整合…」中的「開啟整合安裝檔位置」，或找到 `release\v1.6.30\codex-account-switcher-vscode.vsix`。
+1. 在 Roster 展開「進階選項」，選「VS Code 整合…」中的「開啟整合安裝檔位置」，或找到 `release\v1.6.31\codex-account-switcher-vscode.vsix`。
 2. 在 VS Code 命令選單執行 `Extensions: Install from VSIX…`，選取該檔案。
 3. 執行 `Codex Roster: Enable Experimental Integration`，選取同一發行資料夾的 `ManagedBridge.exe`，閱讀並確認實驗功能說明。
 4. 等目前工作完成後，按 `Reload Window` 重新載入該視窗。首次啟用必須重新載入，新的 Codex 後端才會由整合管理。
