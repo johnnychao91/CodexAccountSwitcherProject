@@ -8,7 +8,7 @@ if not "%2"=="" goto invalid_arguments
 set "SWITCHER_BUILD_ONLY=1"
 
 :arguments_ready
-set "SWITCHER_RELEASE=%~dp0release\v1.6.31"
+set "SWITCHER_RELEASE=%~dp0release\v1.6.32"
 set "SWITCHER_APP=%SWITCHER_RELEASE%\CodexRoster.exe"
 if not exist "%SWITCHER_APP%" goto missing_dependency
 if not exist "%SWITCHER_APP%.config" goto missing_dependency

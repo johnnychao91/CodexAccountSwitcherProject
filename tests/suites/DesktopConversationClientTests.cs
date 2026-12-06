@@ -114,17 +114,37 @@ namespace CodexAccountSwitcher
                 Directory.CreateDirectory(directory);
                 string archive = Path.Combine(directory, "app.asar");
                 string renderer = Path.Combine(directory, "webview.asar");
+                const string rendererDigest = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
                 try
                 {
-                    Check(!DesktopArchiveCompatibility.MatchesSplitWebview(archive), "A missing renderer was accepted.");
-                    File.WriteAllText(renderer, "synthetic renderer");
-                    Check(!DesktopArchiveCompatibility.MatchesSplitWebview(archive), "A mismatched renderer was accepted.");
+                    Check(!DesktopArchiveCompatibility.MatchesSplitWebview(archive, 3, rendererDigest), "A missing renderer was accepted.");
+                    File.WriteAllBytes(renderer, Encoding.ASCII.GetBytes("abc"));
+                    Check(DesktopArchiveCompatibility.MatchesSplitWebview(archive, 3, rendererDigest), "The expected renderer was rejected.");
+                    File.WriteAllBytes(renderer, Encoding.ASCII.GetBytes("abd"));
+                    Check(!DesktopArchiveCompatibility.MatchesSplitWebview(archive, 3, rendererDigest), "An altered renderer of the same size was accepted.");
                 }
                 finally
                 {
                     File.Delete(renderer);
                     Directory.Delete(directory);
                 }
+            });
+            test("Package 5006 grants only Local Work compatibility and requires both archives", delegate
+            {
+                const string app = "33DC692B8DED1802738E2FA3C439052C5D319F04492CF142D1E09A39136738AC";
+                const string cli = "C1EF067DED4F73A84D01BEF762949B2003E0D69A12D08397B362B343C199D20A";
+                const string previousCli = "6C6B97A54DB72D435DAD217F7A428ADD2B40318F4CB077409AD1945BD7923541";
+                const string mainArchiveHash = "3637CF86F724B539BA16B15E633E7F509426EAEF9924A9AFAE46060A4CD48094";
+                var mainArchiveDigest = new byte[32];
+                for (int i = 0; i < mainArchiveDigest.Length; i++)
+                    mainArchiveDigest[i] = Convert.ToByte(mainArchiveHash.Substring(i * 2, 2), 16);
+                Check(Rejected(() => DesktopLocalWorkPolicy.ValidateArchiveDigest(26820060, mainArchiveDigest)),
+                    "The main archive hash alone authorized package 5006.");
+                Check(DesktopArchiveCompatibility.ExpectedContents(app, cli, true) ==
+                    "E508BDFD22FC40E7208FC817CE36F7584287D3322F1B8BD88DE4F5F735ED5099" &&
+                    DesktopArchiveCompatibility.ExpectedContents(app, cli) == null &&
+                    DesktopArchiveCompatibility.ExpectedContents(app, previousCli, true) == null,
+                    "Package 5006 allowed continuation or a mismatched CLI.");
             });
             test("Package 6357 verifies Local Work without authorizing desktop continuation", delegate
             {
