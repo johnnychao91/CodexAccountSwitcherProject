@@ -90,23 +90,25 @@ namespace CodexAccountSwitcher
 
         internal static bool IsRpcServer(string[] args)
         {
-            // The pinned App invokes `app-server --print-startup-config` before
-            // starting JSON-RPC. That one-shot command must reach the real CLI.
-            // A sign-out recovery is also one-shot. The pass-through allowlist
-            // rejects it because it can remove the login even when printing policy.
+            // The startup helper reads organization policy before the regular backend initializes.
             return args != null && Array.IndexOf(args, "app-server") >= 0 &&
-                !args.Any(arg => arg == "--print-startup-config" || arg == "--help" || arg == "--version" || arg == "-h" || arg == "-V");
+                !args.Any(arg => IsStartupPolicyMode(arg) || arg == "--startup-sign-out" ||
+                    arg == "--help" || arg == "--version" || arg == "-h" || arg == "-V");
+        }
+        private static bool IsStartupPolicyMode(string arg)
+        {
+            return arg == "--startup-oauth" || arg == "--print-startup-config";
         }
         internal static void ValidatePassThroughArgs(string[] args)
         {
             if (args != null && args.Length == 1 && (args[0] == "--version" || args[0] == "-V")) return;
             int server = 0, policy = 0, client = 0, analytics = 0;
-            if (args == null || args.Length > 24) throw new IOException("Unsupported managed relay one-shot command.");
+            if (args == null || args.Length > 24) throw new IOException("Unsupported managed relay startup command.");
             for (int index = 0; index < args.Length; index++)
             {
                 string arg = args[index];
                 if (arg == "app-server") server++;
-                else if (arg == "--print-startup-config") policy++;
+                else if (IsStartupPolicyMode(arg)) policy++;
                 else if (arg == "--analytics-default-enabled") analytics++;
                 else if (arg == "-c" && ++index < args.Length)
                 {
@@ -125,7 +127,7 @@ namespace CodexAccountSwitcher
                         throw new IOException("Invalid managed relay startup identity.");
                     client++;
                 }
-                else throw new IOException("Unsupported managed relay one-shot command.");
+                else throw new IOException("Unsupported managed relay startup command.");
             }
             if (server != 1 || policy != 1 || client != 1 || analytics > 1) throw new IOException("Unsupported managed relay startup command.");
         }
@@ -253,26 +255,19 @@ namespace CodexAccountSwitcher
         internal static int PassThrough(string executable, string[] args)
         {
             ValidatePassThroughArgs(args);
+            // Let the CLI use the App's stdin/stdout pipe handles directly. The OAuth
+            // helper replies to short requests while the App keeps stdin open.
             var start = new ProcessStartInfo(executable, String.Join(" ", args.Select(ManagedBridge.QuoteArgument)))
-                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardInput = true, RedirectStandardOutput = true };
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
             foreach (string key in start.EnvironmentVariables.Keys.Cast<string>().ToArray())
                 if (key.StartsWith("CAS_DESKTOP_", StringComparison.OrdinalIgnoreCase) || key == "CODEX_APP_SERVER_WS_URL" || key == "CODEX_APP_SERVER_FORCE_CLI" || key == "CODEX_CLI_PATH")
                     start.EnvironmentVariables.Remove(key);
             using (var child = Process.Start(start))
-            using (var input = Console.OpenStandardInput())
-            using (var output = Console.OpenStandardOutput())
             {
                 var discarded = child.StandardError.BaseStream.CopyToAsync(Stream.Null);
-                // Explicit byte pumps are required: the App launches this relay
-                // with redirected stdio, which is not a Windows console handle.
-                var toChild = Task.Run(async delegate
-                {
-                    try { await input.CopyToAsync(child.StandardInput.BaseStream).ConfigureAwait(false); child.StandardInput.Close(); }
-                    catch (IOException) { }
-                    catch (ObjectDisposedException) { }
-                });
-                child.StandardOutput.BaseStream.CopyToAsync(output).GetAwaiter().GetResult(); output.Flush();
-                child.WaitForExit(); discarded.GetAwaiter().GetResult(); ObserveFailure(toChild); return child.ExitCode;
+                child.WaitForExit();
+                discarded.GetAwaiter().GetResult();
+                return child.ExitCode;
             }
         }
 

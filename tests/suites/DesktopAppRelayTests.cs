@@ -56,6 +56,20 @@ namespace CodexAccountSwitcher
                     !DesktopAppRelay.IsRpcServer(new[] { "--version" }) && !DesktopAppRelay.IsRpcServer(new[] { "app-server", "--help" }),
                     "A one-shot startup policy/version/help command was mistaken for a persistent RPC stream.");
             });
+            test("Desktop App routes the startup OAuth policy query to the bundled CLI", delegate
+            {
+                string info = Json.Encode(new { name = "codex_desktop", title = "Codex Desktop", version = "26.1201.5006.0" });
+                string[] probe = { "-c", "features.code_mode_host=true", "app-server", "--analytics-default-enabled",
+                    "--startup-oauth", "--startup-client-info", info };
+                Check(!DesktopAppRelay.IsRpcServer(probe), "The startup query would reach the uninitialized backend.");
+                DesktopAppRelay.ValidatePassThroughArgs(probe);
+                DesktopAppRelay.ValidatePassThroughArgs(probe.Concat(new[] { "-c", "features.windows_sandbox_service=true" }).ToArray());
+                foreach (string flag in new[] { "--print-startup-config", "--startup-oauth", "--startup-sign-out", "--stdio" })
+                    Check(Rejected(() => DesktopAppRelay.ValidatePassThroughArgs(probe.Concat(new[] { flag }).ToArray())),
+                        "The helper accepted a conflicting startup option.");
+                Check(Rejected(() => DesktopAppRelay.ValidatePassThroughArgs(new[] { "app-server", "--startup-oauth" })),
+                    "The startup helper accepted a missing desktop identity.");
+            });
             test("Desktop App relay one-shot commands cannot bypass guarded execution or change accounts", delegate
             {
                 string info = Json.Encode(new { name = "codex_desktop", title = "Codex Desktop", version = "26.1021.3705" });
