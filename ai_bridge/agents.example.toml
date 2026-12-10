@@ -9,15 +9,6 @@ timeout = 600
 modes = ["read_only", "workspace_write"]
 
 [[agents]]
-id = "gemini"
-display_name = "Gemini"
-provider = "gemini"
-enabled = true
-max_concurrent = 1
-timeout = 600
-modes = ["read_only"]
-
-[[agents]]
 id = "antigravity"
 display_name = "Antigravity"
 provider = "antigravity"

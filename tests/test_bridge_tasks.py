@@ -81,9 +81,9 @@ class TaskIntegrationTests(unittest.IsolatedAsyncioTestCase):
         (self.project / "notes.txt").write_text("context data password=topsecretvalue", encoding="utf-8")
         first = await self.submit(context_files=["notes.txt"])
         second = await self.submit()
-        third = await self.submit("gemini")
+        third = await self.submit("antigravity")
         await self.until(lambda: len(self.started) >= 2)
-        self.assertCountEqual([item[0] for item in self.started], ["codex-secondary", "gemini"])
+        self.assertCountEqual([item[0] for item in self.started], ["codex-secondary", "antigravity"])
         before = time.monotonic()
         self.assertEqual((await self.manager.wait_for_task(first, .05))["status"], "running")
         self.assertLess(time.monotonic() - before, 1)
@@ -107,7 +107,7 @@ class TaskIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("topsecretvalue", json.dumps(result))
         session = result["session_id"]
         with self.assertRaises(ValueError):
-            await self.manager.send_message("gemini", session, "other agent")
+            await self.manager.send_message("antigravity", session, "other agent")
         follow = (await self.manager.send_message("codex-secondary", session, "continue"))["task_id"]
         self.assertEqual((await self.manager.wait_for_task(follow, 3))["status"], "completed")
         self.assertEqual(self.commands[-1][2], session)

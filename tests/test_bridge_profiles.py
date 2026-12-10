@@ -51,7 +51,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_google_uses_existing_home_without_api_secrets(self):
         profiles.init_config()
-        agent = profiles.load_agents()["gemini"]
+        agent = profiles.load_agents()["antigravity"]
         with patch.dict(os.environ, {"GOOGLE_API_KEY": "secret"}):
             env = profiles.agent_env(agent)
         self.assertIsNone(agent.profile_directory)
