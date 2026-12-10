@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tomllib
+from datetime import datetime
 
 from .profile_manager import add_agent, authenticate, config_root, find_executable, init_config, load_agents
 from .security import redact
@@ -46,10 +47,49 @@ def register():
     return {"registered": name, "preserved_other_servers": sorted(after.get("mcp_servers", {}))}
 
 
+async def quota_cards():
+    from .codex_quota import codex_quota
+    from .quota import google_quota
+
+    async def read(agent):
+        name = {"codex": "Codex", "antigravity": "Google", "gemini": "Gemini CLI"}[agent.provider]
+        card = {"Name": agent.display_name, "Source": name + " · " + agent.id, "Note": "", "Lines": []}
+        if not agent.enabled:
+            return {**card, "Note": "此代理已停用"}
+        try:
+            rows = await (codex_quota(agent) if agent.provider == "codex" else google_quota(agent))
+            notes = []
+            for row in rows:
+                if row["note"] and row["remaining"] is None and row["note"] not in notes:
+                    notes.append(row["note"])
+                if not row["label"] or (len(rows) == 1 and row["remaining"] is None and not row["reset"]):
+                    continue
+                reset = row["reset"]
+                if reset:
+                    try:
+                        instant = datetime.fromisoformat(reset).astimezone()
+                        reset = instant.strftime("%m/%d %H:%M") if instant.timestamp() > 0 else ""
+                    except ValueError:
+                        reset = reset[:16]
+                label = row["label"].replace("Five Hour Limit Remaining", "5 小時").replace(
+                    "Weekly Limit Remaining", "每週").replace("Gemini Models", "Gemini").replace(
+                    "Claude and GPT models", "Claude 與 GPT")
+                card["Lines"].append({"Label": label, "Remaining": row["remaining"], "Reset": reset})
+            card["Note"] = " ".join(notes)
+            if agent.provider == "antigravity":
+                card["Lines"].sort(key=lambda item: (item["Label"].split(" · ")[0], "每週" in item["Label"]))
+        except (OSError, ValueError, RuntimeError, TimeoutError):
+            card["Note"] = "暫時無法查詢，請稍後再試。"
+        return card
+
+    agents = list(load_agents().values())
+    return await asyncio.gather(*(read(agent) for agent in agents))
+
+
 def main():
     p = argparse.ArgumentParser(prog="ai-bridge")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("init", "doctor", "agents", "serve", "worker", "register-mcp"):
+    for name in ("init", "doctor", "agents", "serve", "worker", "register-mcp", "quota"):
         sub.add_parser(name)
     a = sub.add_parser("add-agent")
     a.add_argument("id")
@@ -83,6 +123,8 @@ def main():
         cmd = args.cmd
         if cmd == "init":
             return {"config": str(init_config())}
+        if cmd == "quota":
+            return await quota_cards()
         if cmd == "add-agent":
             return {"agent_id": add_agent(args.id, args.provider, args.executable).id}
         if cmd == "auth":

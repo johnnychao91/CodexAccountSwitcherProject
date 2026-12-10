@@ -19,6 +19,36 @@ namespace CodexAccountSwitcher
         }
         public static void Register(Action<string, Action> test)
         {
+            test("Quota overview keeps saved accounts and bridge profiles separate from switching", delegate
+            {
+                var view = new MainView(true);
+                try
+                {
+                    var list = (ListBox)view.Window.FindName("AccountList");
+                    var selection = list.SelectedItem;
+                    Click(view, "QuotaNav");
+                    var cards = (ItemsControl)view.Window.FindName("QuotaCards");
+                    Check(cards.Items.Count == 4 && list.Items.Count == 2);
+                    Check(((QuotaCard)cards.Items[3]).Lines.Count(line => line.Label.Contains("Claude 與 GPT")) == 2);
+                    Check(((QuotaCard)cards.Items[3]).Lines.Count(line => line.Label.Contains("Gemini")) == 2);
+                    Click(view, "QuotaRefresh");
+                    Click(view, "AccountsNav");
+                    Check(ReferenceEquals(list.SelectedItem, selection));
+                    Check(((Grid)view.Window.FindName("AccountsPage")).Visibility == Visibility.Visible);
+                    Check(((Grid)view.Window.FindName("QuotaPage")).Visibility == Visibility.Collapsed);
+                }
+                finally { view.Window.Close(); }
+            });
+            test("Quota transport distinguishes an absent limit from an exhausted limit", delegate
+            {
+                Func<double, string> payload = value => Json.Encode(new[] { new { Name = "Test", Source = "Agent",
+                    Lines = new[] { new { Label = "A", Remaining = (double?)value }, new { Label = "B", Remaining = (double?)null } } } });
+                var parsed = BridgeQuotaReader.Parse(payload(0)).Single();
+                Check(parsed.Lines[0].Known && parsed.Lines[0].Percent == "0%");
+                Check(!parsed.Lines[1].Known && parsed.Lines[1].Percent == "未提供");
+                Check(BridgeQuotaReader.Parse(payload(110)).Single().Lines.Length == 0);
+                Check(BridgeQuotaReader.Parse("invalid private sentinel").Single().Note.IndexOf("sentinel") < 0);
+            });
             test("The Roster title bar uses app colors and preserves caption and resize hit regions", delegate
             {
                 var view = new MainView(true);

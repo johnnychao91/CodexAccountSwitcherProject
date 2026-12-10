@@ -98,18 +98,19 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel>
           <Image x:Name="RosterLogo" Width="142" Height="142" Margin="0,0,0,18" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Codex Roster"/>
-          <Border Background="{x:Static roster:RosterTheme.Primary}" CornerRadius="9" Padding="14,13"><TextBlock Text="我的帳號" Foreground="White" FontWeight="SemiBold"/></Border>
+          <Button x:Name="AccountsNav" Content="我的帳號" Background="{x:Static roster:RosterTheme.Primary}" Foreground="White" BorderThickness="0" Padding="14,13" FontWeight="SemiBold"/>
+          <Button x:Name="QuotaNav" Content="額度總覽" Background="Transparent" BorderThickness="0" Padding="14,13" Margin="0,5,0,0" FontWeight="SemiBold"/>
           <TextBlock x:Name="AccountCount" Text="0 個已儲存帳號" Foreground="{x:Static roster:RosterTheme.Muted}" Margin="14,14,0,0" FontSize="12"/>
         </StackPanel>
         <StackPanel Grid.Row="2">
           <TextBlock Text="只在這台電腦保存" Foreground="{x:Static roster:RosterTheme.Primary}" FontWeight="SemiBold" Margin="0,0,0,8"/>
           <TextBlock Text="使用 Windows 使用者加密，&#10;不需要提供密碼給本工具。" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="12" LineHeight="22" TextWrapping="Wrap"/>
           <Border Height="1" Background="{x:Static roster:RosterTheme.Gold}" Margin="0,21,0,16"/>
-          <TextBlock Text="v1.6.33" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="11"/>
+          <TextBlock Text="v1.6.34" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="11"/>
         </StackPanel>
       </Grid>
     </Border>
-    <Grid Grid.Row="1" Grid.Column="1" Margin="32,31,32,25">
+    <Grid x:Name="AccountsPage" Grid.Row="1" Grid.Column="1" Margin="32,31,32,25">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid Margin="0,0,0,18">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -233,6 +234,43 @@
           <Button x:Name="SwitchButton" Content="切換並開啟 Codex  →" Background="{x:Static roster:RosterTheme.Primary}" BorderBrush="{x:Static roster:RosterTheme.Primary}" Foreground="White"/>
         </StackPanel>
       </Grid>
+    </Grid>
+    <Grid x:Name="QuotaPage" Grid.Row="1" Grid.Column="1" Margin="32,31,32,25" Visibility="Collapsed">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <DockPanel>
+        <Button x:Name="QuotaRefresh" DockPanel.Dock="Right" Content="更新全部額度" Background="{x:Static roster:RosterTheme.Primary}" Foreground="White" BorderThickness="0" VerticalAlignment="Center"/>
+        <TextBlock Text="額度總覽" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock x:Name="QuotaStatus" Grid.Row="1" Margin="0,10,0,22" Foreground="{x:Static roster:RosterTheme.Muted}" TextWrapping="Wrap"/>
+      <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+        <ItemsControl x:Name="QuotaCards" Margin="0,0,8,0">
+          <ItemsControl.ItemTemplate><DataTemplate>
+            <Border Background="{x:Static roster:RosterTheme.Surface}" BorderBrush="{x:Static roster:RosterTheme.SoftGold}" BorderThickness="1" CornerRadius="12" Padding="20,15" Margin="0,0,0,12">
+              <StackPanel>
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" CornerRadius="7" Background="{x:Static roster:RosterTheme.Mist}" Padding="10,4" Margin="14,0,0,0" MaxWidth="330">
+                    <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Source}" Foreground="{x:Static roster:RosterTheme.Primary}" FontSize="12" FontWeight="SemiBold"/>
+                  </Border>
+                  <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" FontSize="17" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding Lines}">
+                  <ItemsControl.ItemTemplate><DataTemplate>
+                    <Grid Margin="0,13,0,0">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="185"/><ColumnDefinition Width="*"/><ColumnDefinition Width="95"/><ColumnDefinition Width="155"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="13"/>
+                      <ProgressBar Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding BarValue, Mode=OneWay}" Visibility="{Binding Known, Converter={StaticResource VisibleWhenTrue}}" Height="7" VerticalAlignment="Center" Background="{x:Static roster:RosterTheme.Mist}" Foreground="{Binding Color}" BorderThickness="0"/>
+                      <TextBlock Grid.Column="2" Text="{Binding Percent}" FontWeight="SemiBold" FontSize="15" Foreground="{Binding Color}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="3" Text="{Binding ResetText}" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                    </Grid>
+                  </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding Note}" Visibility="{Binding HasNote, Converter={StaticResource VisibleWhenTrue}}" TextWrapping="Wrap" FontSize="13" Margin="0,10,0,0" Foreground="{x:Static roster:RosterTheme.Muted}"/>
+              </StackPanel>
+            </Border>
+          </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <TextBlock Grid.Row="3" Text="顯示剩餘百分比與本機重設時間。相同帳號可能同時出現在 Roster 與 AI Bridge，額度不重複加總。" FontSize="12" TextWrapping="Wrap" Foreground="{x:Static roster:RosterTheme.Muted}" Margin="0,14,0,0"/>
     </Grid>
   </Grid>
 </Window>

@@ -30,6 +30,8 @@ $files = @(
     'src/Desktop/DesktopConversationClient.cs', 'tests/suites/DesktopConversationClientTests.cs', 'src/Desktop/DesktopContinuationWorkflow.cs', 'tests/suites/DesktopContinuationWorkflowTests.cs',
     'src/Desktop/DesktopAppRelay.cs', 'tests/suites/DesktopAppRelayTests.cs',
     'bridge_cli.py', 'pyproject.toml', 'config/agents.example.toml', 'config/delegation-instructions.md',
+    'src/Roster/QuotaPage.cs', 'src/Roster/BridgeQuotaReader.cs', 'ai_bridge/quota.py', 'ai_bridge/codex_quota.py',
+    'tests/test_bridge_quota.py', 'tests/test_bridge_codex_quota.py',
     'docs/local-ai-bridge.md', 'docs/local-ai-bridge-validation.md',
     'ai_bridge/__init__.py', 'ai_bridge/__main__.py', 'ai_bridge/agents.example.toml',
     'ai_bridge/cli.py', 'ai_bridge/process_manager.py', 'ai_bridge/profile_manager.py',

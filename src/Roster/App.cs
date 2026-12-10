@@ -93,7 +93,7 @@ namespace CodexAccountSwitcher
         { IsUsageRefreshing = false; Usage = null; UsageNote = message; Notify(); }
     }
 
-    public sealed class MainView
+    public sealed partial class MainView
     {
         public Window Window { get; private set; }
         private Vault vault;
@@ -133,6 +133,7 @@ namespace CodexAccountSwitcher
             using (var source = typeof(MainView).Assembly.GetManifestResourceStream("MainWindow.xaml")) Window = (Window)XamlReader.Load(source);
             Window.Icon = LoadArtwork("RosterIcon.ico", 32);
             Element<Image>("RosterLogo").Source = LoadArtwork("RosterLogo.png");
+            InitializeQuotaPage();
             Click("CaptionMinimizeButton", delegate { SystemCommands.MinimizeWindow(Window); });
             Click("CaptionMaximizeButton", delegate
             {
@@ -1316,6 +1317,8 @@ namespace CodexAccountSwitcher
             if (args.Length == 2 && args[0] == "--self-test") return SelfTests.Run(args[1]);
             if (args.Length == 2 && args[0] == "--preview")
             { var app = new Application(); new MainView(true).Render(args[1]); return 0; }
+            if (args.Length == 2 && args[0] == "--preview-quota")
+            { var app = new Application(); var view = new MainView(true); view.ShowQuotaPage(); view.Render(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--preview-wait")
             { var app = new Application(); new MainView(true).Render(args[1], true); return 0; }
             if (args.Length != 0) return 2;
