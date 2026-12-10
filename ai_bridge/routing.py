@@ -5,6 +5,7 @@ import operator
 import os
 import tempfile
 
+from . import roles
 from .catalog import _codex_image, discover
 from .profile_manager import REPO, config_root, load_agents
 
@@ -16,7 +17,7 @@ PRIMARY = "primary:gpt"
 def validate(settings, catalog):
     images = {i["Id"] for i in catalog["ImageOptions"]}
     sources = {i["Id"] for i in catalog["Sources"]}
-    if (not isinstance(settings, dict) or set(settings) != {"Image", "Rules"}
+    if (not isinstance(settings, dict) or set(settings) - set(roles.ROLES.values()) != {"Image", "Rules"}
             or not isinstance(settings["Image"], str) or settings["Image"] not in images
             or not isinstance(settings["Rules"], list) or len(settings["Rules"]) > 32):
         raise ValueError("請確認生圖選項和規則數量（最多 32 條）。")
@@ -84,7 +85,7 @@ def choose(settings, catalog, mode="read_only"):
 
 async def primary_quota():
     # Roster reads the signed-in account in its existing ephemeral UsageSession.
-    exe = REPO / "release" / "v1.6.35" / "CodexRoster.exe"
+    exe = REPO / "release" / "v1.6.36" / "CodexRoster.exe"
     if os.name != "nt" or not exe.is_file():
         return {}
     try:
@@ -122,55 +123,85 @@ async def snapshot(agents):
 
 
 async def page(raw=None):
-    catalog = await snapshot(load_agents())
-    output = {key: catalog[key] for key in ("ImageOptions", "Sources")}
+    agents = load_agents()
+    catalog = await snapshot(agents)
+    ids = roles.signed_in(agents)
+    output = roles.options(ids, agents)
+    settings = {"Image": "primary:image", "Rules": []}
+    error = ""
+    parsed = None
     try:
-        settings = validate(json.loads(raw) if raw is not None else read_settings(), catalog)
+        parsed = json.loads(raw) if raw is not None else read_settings()
+        if not isinstance(parsed, dict):
+            raise ValueError("無效的模型設定。")
+        assigned = roles.assign(catalog, roles.bindings(parsed, ids))
+        settings = validate(parsed, assigned)
+        catalog = assigned
         if raw is not None:
             save(settings)
-        return {**output, "Settings": settings, "Decision": choose(settings, catalog)[1], "Error": ""}
-    except (ValueError, RecursionError):
-        return {**output, "Settings": {"Image": "primary:image", "Rules": []}, "Decision": "",
-                "Error": "設定無效或代理已移除。原檔未變更，請修正後再儲存。"}
+    except (ValueError, RecursionError) as exc:
+        error = str(exc) if type(exc) is ValueError else "設定無效，原檔未變更。"
+        # Preserve valid preferences if a bound account subsequently signed out.
+        if raw is None and isinstance(parsed, dict):
+            try:
+                settings = validate({k: parsed[k] for k in ("Rules", "Image")}, catalog)
+            except (ValueError, KeyError):
+                pass
+    output.update({key: catalog[key] for key in ("ImageOptions", "Sources")})
+    return {**output, "Settings": settings, "Decision": choose(settings, catalog)[1], "Error": error}
 
 
 async def resolve(kind, target=None, mode="read_only"):
     if kind not in ("image", "gpt") or mode not in ("read_only", "workspace_write"):
         raise ValueError("Invalid routing request")
     agents = load_agents()
-    settings = read_settings() if target is None else {"Image": "primary:image", "Rules": []}
+    settings = read_settings()
+    if not isinstance(settings, dict):
+        raise ValueError("Invalid Roster preferences")
+    if "primary" in agents:
+        raise ValueError("The primary role is reserved")
+    pinned = any(settings.get(field) for field in roles.ROLES.values())
+    ids = roles.signed_in(agents) if pinned else {}
+    mapping = roles.bindings(settings, ids)
     if kind == "image":
         if mode != "read_only":
             raise ValueError("Image generation requires read_only mode")
-        if not isinstance(settings, dict):
-            raise ValueError("Invalid Roster preferences")
         key = target if target is not None else settings.get("Image")
-        if key == "primary:image":
-            return {"target": key, "action": "primary_image_tool"}
-        if not isinstance(key, str) or not key.endswith(":image"):
+        if not isinstance(key, str) or key.count(":") != 1 or not key.endswith(":image"):
             raise ValueError("Invalid image target")
-        agent = agents.get(key.split(":")[0])
-        if not agent or not agent.enabled or "read_only" not in agent.modes or key != agent.id + ":image":
-            raise ValueError("Selected image provider is unavailable")
+        reason = None
+    else:
+        catalog = roles.assign(await snapshot(agents), mapping)
+        if target is None:
+            key, reason = choose(validate({**settings, "Image": "primary:image"}, catalog), catalog, mode)
+        else:
+            key, reason = target, "使用指定來源"
+            if not any(item["Id"] == key and item["Available"] for item in catalog["Sources"]):
+                raise ValueError("Requested GPT model is unavailable")
+            if mode not in catalog["modes"][key]:
+                raise ValueError("Unsupported execution mode")
+
+    role = key.split(":")[0]
+    actual = mapping.get(role, role)
+    result = {"target": key}
+    if reason:
+        result["reason"] = reason
+    if pinned and role in mapping and ids.get(actual):
+        if roles.signed_in(agents).get(actual) != ids[actual]:
+            raise ValueError("Codex profile changed while routing. Refresh Roster.")
+        result["_profile"] = ids[actual]
+    if actual == "primary":
+        result["action"] = "primary_image_tool" if kind == "image" else "primary"
+        return result
+    agent = agents.get(actual)
+    if not agent or not agent.enabled or mode not in agent.modes:
+        raise ValueError("Selected provider is unavailable")
+    if kind == "image":
         if agent.provider == "codex":
             if not await _codex_image(agent):
                 raise ValueError("The selected Codex CLI does not offer image generation")
         elif agent.provider != "antigravity":
             raise ValueError("Unsupported image provider")
-        return {"target": key, "action": "delegate", "agent_id": agent.id}
-    catalog = await snapshot(agents)
-    if target is None:
-        # A missing image provider must not break unrelated GPT decisions.
-        if not isinstance(settings, dict):
-            raise ValueError("Invalid Roster preferences")
-        key, reason = choose(validate({**settings, "Image": "primary:image"}, catalog), catalog, mode)
     else:
-        key, reason = target, "使用指定來源"
-        if not any(item["Id"] == key and item["Available"] for item in catalog["Sources"]):
-            raise ValueError("Requested GPT model is unavailable")
-        if mode not in catalog["modes"][key]:
-            raise ValueError("Unsupported execution mode")
-    if key == PRIMARY:
-        return {"target": key, "action": "primary", "reason": reason}
-    return {"target": key, "action": "delegate", "agent_id": key.split(":")[0],
-            "model": catalog["models"][key], "reason": reason}
+        result["model"] = catalog["models"].get(key)
+    return {**result, "action": "delegate", "agent_id": actual}

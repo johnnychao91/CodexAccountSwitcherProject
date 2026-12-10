@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -30,10 +30,15 @@ namespace CodexAccountSwitcher
     public sealed class RoutingSettings
     {
         public string Image { get; set; }
+        public string PrimaryProfile { get; set; }
+        public string SecondaryProfile { get; set; }
         public RoutingRule[] Rules { get; set; }
     }
     public sealed class RoutingResponse
     {
+        public RoutingOption[] Profiles { get; set; }
+        public string EffectivePrimary { get; set; }
+        public string EffectiveSecondary { get; set; }
         public RoutingOption[] ImageOptions { get; set; }
         public RoutingOption[] Sources { get; set; }
         public RoutingSettings Settings { get; set; }
@@ -45,7 +50,9 @@ namespace CodexAccountSwitcher
         private RoutingResponse routingData;
         private readonly List<RoutingRule> routingRules = new List<RoutingRule>();
         private StackPanel routingRows;
-        private ComboBox routingImage;
+        private ComboBox routingImage, routingPrimary, routingSecondary;
+        private bool routingProfileChanging;
+        private string previousPrimary, previousSecondary;
         private TextBlock routingStatus, routingDecision, routingNotes;
         private Button routingSave, routingAdd;
         private bool routingBusy;
@@ -53,6 +60,7 @@ namespace CodexAccountSwitcher
         private void InitializeRoutingPage()
         {
             Click("RoutingNav", delegate { ShowRoutingPage(); });
+            Click("ProfileRolesButton", delegate { ShowRoutingPage(); });
             var root = Element<Grid>("RoutingPage");
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -61,6 +69,14 @@ namespace CodexAccountSwitcher
             var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             Grid.SetRow(scroll, 1); root.Children.Add(scroll);
             var panel = new StackPanel(); scroll.Content = panel;
+            panel.Children.Add(new TextBlock { Text = "Codex 帳號設定", FontSize = 18, FontWeight = FontWeights.SemiBold });
+            panel.Children.Add(new TextBlock { Text = "從現有設定檔選擇主、副 Codex。只影響新分派的工作，不會切換桌面登入。", Foreground = RosterTheme.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 8) });
+            panel.Children.Add(new TextBlock { Text = "主 Codex" });
+            routingPrimary = new ComboBox { MinHeight = 34, Margin = new Thickness(0, 4, 0, 10), SelectedValuePath = "Id" }; panel.Children.Add(routingPrimary);
+            panel.Children.Add(new TextBlock { Text = "副 Codex" });
+            routingSecondary = new ComboBox { MinHeight = 34, Margin = new Thickness(0, 4, 0, 22), SelectedValuePath = "Id" }; panel.Children.Add(routingSecondary);
+            routingPrimary.SelectionChanged += delegate { RoutingProfileChanged(true); };
+            routingSecondary.SelectionChanged += delegate { RoutingProfileChanged(false); };
             panel.Children.Add(new TextBlock { Text = "圖片預設模型", FontSize = 18, FontWeight = FontWeights.SemiBold });
             panel.Children.Add(new TextBlock { Text = "未指定生圖模型時優先使用此選項。單次指定的模型優先。", Foreground = RosterTheme.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 8) });
             routingImage = new ComboBox { MinHeight = 34, Margin = new Thickness(0, 0, 0, 22) }; panel.Children.Add(routingImage);
@@ -93,6 +109,7 @@ namespace CodexAccountSwitcher
                 b.Foreground = selected ? Brushes.White : RosterTheme.Ink;
             }
             if (routingData == null && !routingBusy) await LoadRouting();
+            else if (routingData != null && !routingBusy) BindRoutingProfiles(routingData);
         }
 
         private static RoutingResponse DemoRouting()
@@ -104,6 +121,8 @@ namespace CodexAccountSwitcher
         private void BindRouting(RoutingResponse data)
         {
             routingData = data;
+            routingProfileChanging = true; routingPrimary.SelectedIndex = -1; routingSecondary.SelectedIndex = -1; routingProfileChanging = false;
+            BindRoutingProfiles(data);
             routingRules.Clear();
             routingRules.AddRange(data.Settings.Rules);
             routingImage.ItemsSource = data.ImageOptions;
@@ -113,6 +132,65 @@ namespace CodexAccountSwitcher
                 .Where(o => !String.IsNullOrEmpty(o.Note)).Select(o => o.Name + "  ·  " + o.Note));
             routingDecision.Text = "已儲存規則的判定　" + (data.Decision ?? "尚無結果");
             RenderRoutingRules();
+        }
+        private RoutingOption[] BuildRoutingProfiles(RoutingResponse data)
+        {
+            var supplied = (data.Profiles ?? new RoutingOption[0]).ToList();
+            var rows = List.Items.Cast<AccountRow>().Where(r => r.Account != null && !r.Account.PendingLogin).ToList();
+            var pending = List.Items.Cast<AccountRow>().Where(r => r.Account != null && r.Account.PendingLogin).Select(r => r.Account.Id).ToArray();
+            var result = new List<RoutingOption>();
+            foreach (var row in rows)
+            {
+                var profile = supplied.FirstOrDefault(p => String.Equals(p.Id, row.Account.Id, StringComparison.OrdinalIgnoreCase));
+                result.Add(new RoutingOption { Id = row.Account.Id, Name = row.Account.DisplayName,
+                    Available = demo || (profile != null && profile.Available), Note = profile == null ? "尚未登入 Bridge" : profile.Note });
+            }
+            result.AddRange(supplied.Where(p => !pending.Any(id => String.Equals(id, p.Id, StringComparison.OrdinalIgnoreCase)) &&
+                !rows.Any(r => String.Equals(r.Account.Id, p.Id, StringComparison.OrdinalIgnoreCase))));
+            foreach (string id in new[] { data.Settings.PrimaryProfile, data.Settings.SecondaryProfile })
+                if (!String.IsNullOrEmpty(id) && !result.Any(p => String.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)))
+                    result.Add(new RoutingOption { Id = id, Name = "原設定的帳號", Available = false, Note = "帳號無法使用" });
+            return result.ToArray();
+        }
+        private static RoutingOption[] RoutingProfileChoices(RoutingOption[] profiles, string effective, string fallback)
+        {
+            var active = profiles.FirstOrDefault(p => String.Equals(p.Id, effective, StringComparison.OrdinalIgnoreCase));
+            var options = new List<RoutingOption> { new RoutingOption { Id = "", Name = "自動（" + (active == null ? fallback : active.Name) + "）", Available = true } };
+            options.AddRange(profiles.Select(p => new RoutingOption { Id = p.Id, Name = p.Name + (p.Available ? "" : "（無法使用：" + (p.Note ?? "尚未登入") + "）"), Available = true }));
+            return options.ToArray();
+        }
+        private void BindRoutingProfiles(RoutingResponse data)
+        {
+            string first = routingPrimary.SelectedValue as string ?? data.Settings.PrimaryProfile ?? "";
+            string second = routingSecondary.SelectedValue as string ?? data.Settings.SecondaryProfile ?? "";
+            var profiles = BuildRoutingProfiles(data);
+            routingProfileChanging = true;
+            routingPrimary.ItemsSource = RoutingProfileChoices(profiles, data.EffectivePrimary, "目前桌面帳號");
+            routingSecondary.ItemsSource = RoutingProfileChoices(profiles, data.EffectiveSecondary, "codex-secondary");
+            routingPrimary.SelectedValue = first; routingSecondary.SelectedValue = second;
+            previousPrimary = first; previousSecondary = second;
+            routingProfileChanging = false;
+        }
+        private void RoutingProfileChanged(bool primary)
+        {
+            // WPF can raise SelectionChanged before SelectedValue has been updated.
+            var first = routingPrimary.SelectedItem as RoutingOption;
+            var second = routingSecondary.SelectedItem as RoutingOption;
+            if (routingProfileChanging || first == null || second == null) return;
+            string chosen = primary ? first.Id : second.Id;
+            string other = primary ? second.Id : first.Id;
+            if (String.IsNullOrEmpty(other)) other = primary ? routingData.EffectiveSecondary : routingData.EffectivePrimary;
+            if (!String.IsNullOrEmpty(chosen) && String.Equals(chosen, other, StringComparison.OrdinalIgnoreCase))
+            {
+                string previous = primary ? previousPrimary : previousSecondary;
+                if (String.IsNullOrEmpty(previous)) previous = primary ? routingData.EffectivePrimary : routingData.EffectiveSecondary;
+                routingProfileChanging = true;
+                if (primary) routingSecondary.SelectedValue = previous ?? "";
+                else routingPrimary.SelectedValue = previous ?? "";
+                routingProfileChanging = false;
+            }
+            previousPrimary = ((RoutingOption)routingPrimary.SelectedItem).Id;
+            previousSecondary = ((RoutingOption)routingSecondary.SelectedItem).Id;
         }
         private async Task LoadRouting()
         {
@@ -181,9 +259,18 @@ namespace CodexAccountSwitcher
                 ((RoutingRule)box.Tag).Percent = value;
             }
             if (routingImage.SelectedValue == null || routingRules.Any(r => String.IsNullOrEmpty(r.Source) || String.IsNullOrEmpty(r.Target))) { routingStatus.Text = "請選擇圖片模型與每條規則的來源和目標。"; return; }
-            var settings = new RoutingSettings { Image = (string)routingImage.SelectedValue, Rules = routingRules.ToArray() };
+            string primary = routingPrimary.SelectedValue as string, secondary = routingSecondary.SelectedValue as string;
+            if (primary == null || secondary == null) { routingStatus.Text = "請選擇主、副 Codex 帳號。"; return; }
+            var profiles = BuildRoutingProfiles(routingData);
+            if (new[] { primary, secondary }.Any(id => !String.IsNullOrEmpty(id) && !profiles.Any(p => p.Id == id && p.Available)))
+            { routingStatus.Text = "選擇的帳號無法使用，請先登入或選擇其他帳號。"; return; }
+            string effectivePrimary = String.IsNullOrEmpty(primary) ? routingData.EffectivePrimary : primary;
+            string effectiveSecondary = String.IsNullOrEmpty(secondary) ? routingData.EffectiveSecondary : secondary;
+            if (!String.IsNullOrEmpty(effectivePrimary) && String.Equals(effectivePrimary, effectiveSecondary, StringComparison.OrdinalIgnoreCase))
+            { routingStatus.Text = "主、副 Codex 不能使用相同帳號。"; return; }
+            var settings = new RoutingSettings { Image = (string)routingImage.SelectedValue, PrimaryProfile = primary, SecondaryProfile = secondary, Rules = routingRules.ToArray() };
             if (demo) { routingStatus.Text = "示範模式：設定未寫入。"; return; }
-            routingBusy = true; routingSave.IsEnabled = routingAdd.IsEnabled = routingRows.IsEnabled = routingImage.IsEnabled = false;
+            routingBusy = true; routingSave.IsEnabled = routingAdd.IsEnabled = routingRows.IsEnabled = routingImage.IsEnabled = routingPrimary.IsEnabled = routingSecondary.IsEnabled = false;
             try
             {
                 string raw = await BridgeQuotaReader.RoutingAsync("save-routing", Json.Encode(settings), CancellationToken.None);
@@ -192,7 +279,7 @@ namespace CodexAccountSwitcher
                 BindRouting(data); routingStatus.Text = "設定已儲存。";
             }
             catch { routingStatus.Text = "儲存失敗，請稍後再試。"; }
-            finally { routingBusy = false; routingSave.IsEnabled = routingRows.IsEnabled = routingImage.IsEnabled = true; routingAdd.IsEnabled = routingRules.Count < 32; }
+            finally { routingBusy = false; routingSave.IsEnabled = routingRows.IsEnabled = routingImage.IsEnabled = routingPrimary.IsEnabled = routingSecondary.IsEnabled = true; routingAdd.IsEnabled = routingRules.Count < 32; }
         }
     }
 }

@@ -107,7 +107,7 @@
           <TextBlock Text="只在這台電腦保存" Foreground="{x:Static roster:RosterTheme.Primary}" FontWeight="SemiBold" Margin="0,0,0,8"/>
           <TextBlock Text="使用 Windows 使用者加密，&#10;不需要提供密碼給本工具。" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="12" LineHeight="22" TextWrapping="Wrap"/>
           <Border Height="1" Background="{x:Static roster:RosterTheme.Gold}" Margin="0,21,0,16"/>
-          <TextBlock Text="v1.6.35" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="11"/>
+          <TextBlock Text="v1.6.36" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="11"/>
         </StackPanel>
       </Grid>
     </Border>
@@ -132,6 +132,7 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <TextBlock Text="已儲存帳號" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="ProfileRolesButton" Content="主副設定檔" Padding="11,7" Margin="0,0,8,0" ToolTip="從已儲存的設定檔選擇主、副 Codex"/>
           <Button x:Name="UsageButton" Content="更新帳號與額度" Padding="11,7" Margin="0,0,8,0"/>
           <Button x:Name="RenameButton" Content="重新命名" Padding="11,7" Margin="0,0,8,0"/>
           <Button x:Name="RemoveButton" Content="移除" Padding="11,7"/>

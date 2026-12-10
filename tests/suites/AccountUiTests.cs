@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -62,6 +62,30 @@ namespace CodexAccountSwitcher
                     Check(rules.Count == 2);
                     Click(view, "AccountsNav");
                     Check(((Grid)view.Window.FindName("RoutingPage")).Visibility == Visibility.Collapsed);
+                }
+                finally { view.Window.Close(); }
+            });
+            test("Routing profile selectors use saved names, swap accounts, and reject duplicate automatic roles", delegate
+            {
+                var view = new MainView(true);
+                try
+                {
+                    Click(view, "ProfileRolesButton");
+                    var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var first = (ComboBox)typeof(MainView).GetField("routingPrimary", flags).GetValue(view);
+                    var second = (ComboBox)typeof(MainView).GetField("routingSecondary", flags).GetValue(view);
+                    var list = (ListBox)view.Window.FindName("AccountList");
+                    var a = ((AccountRow)list.Items[0]).Account; var b = ((AccountRow)list.Items[1]).Account;
+                    Check(first.Items.Cast<RoutingOption>().Any(o => o.Id == a.Id && o.Name.Contains(a.DisplayName)));
+                    first.SelectedValue = a.Id; second.SelectedValue = b.Id;
+                    first.SelectedValue = b.Id;
+                    Check((string)first.SelectedValue == b.Id && (string)second.SelectedValue == a.Id);
+                    var data = (RoutingResponse)typeof(MainView).GetField("routingData", flags).GetValue(view);
+                    data.EffectivePrimary = a.Id; data.EffectiveSecondary = a.Id;
+                    first.SelectedValue = ""; second.SelectedValue = "";
+                    var save = (Button)typeof(MainView).GetField("routingSave", flags).GetValue(view);
+                    save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Check(((TextBlock)typeof(MainView).GetField("routingStatus", flags).GetValue(view)).Text.Contains("不能使用相同帳號"));
                 }
                 finally { view.Window.Close(); }
             });

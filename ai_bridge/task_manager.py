@@ -122,6 +122,7 @@ class Manager:
                          execution_mode="read_only", context_files=None, timeout=None):
         from .routing import resolve
         route = await resolve(kind, target, execution_mode)
+        profile = route.pop("_profile", None)
         if prompt is None or route["action"] != "delegate":
             return route
         if not working_directory or not prompt.strip():
@@ -131,11 +132,11 @@ class Manager:
                       "Return its actual artifact path or report the failure. Do not edit project files.\n\n" + prompt)
         queued = await self.submit_task(route["agent_id"], prompt, working_directory, task_name or "Roster " + kind,
                                         execution_mode, timeout=timeout, context_files=context_files,
-                                        routed_model=route.get("model"))
+                                        routed_model=route.get("model"), routed_profile=profile)
         return {**route, **queued}
 
     async def submit_task(self, agent_id, prompt, working_directory, task_name, execution_mode,
-                          session_id=None, timeout=None, context_files=None, *, routed_model=None):
+                          session_id=None, timeout=None, context_files=None, *, routed_model=None, routed_profile=None):
         agent = load_agents().get(agent_id)
         if agent is None or not agent.enabled:
             raise ValueError("Unknown or disabled agent")
@@ -163,12 +164,14 @@ class Manager:
         if session_id is not None:
             old = self.store.previous(agent_id, session_id)
             routed_model = old.get("routed_model")
+            routed_profile = old.get("routed_profile")
             if (execution_mode != "read_only" or old["execution_mode"] != execution_mode or
                     old["working_directory"] != str(p) or old["identity"] != identity(agent)):
                 raise ValueError("Resume requires the original read-only workspace and unchanged agent profile")
         request = dict(agent_id=agent_id, prompt=redact(prompt), working_directory=str(p), task_name=redact(task_name),
                        execution_mode=execution_mode, session_id=session_id, timeout=timeout,
-                       context_files=paths, identity=identity(agent), routed_model=routed_model)
+                       context_files=paths, identity=identity(agent), routed_model=routed_model,
+                       routed_profile=routed_profile)
         ident = self.store.add(request)
         try:
             await ensure_worker(self.root)
@@ -267,6 +270,10 @@ async def execute(store, root, ident, req):
         providers.validate_workspace(agent, cwd)
         prompt = context(req["prompt"], req["context_files"], cwd)
         phase = "execution"
+        if req.get("routed_profile"):
+            from .roles import profile_id
+            if agent.provider != "codex" or profile_id(agent.profile_directory) != req["routed_profile"]:
+                raise ValueError("The assigned Codex account changed. Check the profile in Roster.")
         argv, stdin = providers.build_command(agent, mode, req["session_id"], prompt)
         env = providers.command_env(agent, mode, agent_env(agent))
         async def cancelled():
