@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "roster-local-ai-bridge"
+version = "0.1.0"
+description = "Local MCP orchestration for subscription-backed AI CLIs"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+ai-bridge = "ai_bridge.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ai_bridge*"]
+
+[tool.setuptools.package-data]
+ai_bridge = ["*.toml"]
+"ai_bridge.providers" = ["*.json"]

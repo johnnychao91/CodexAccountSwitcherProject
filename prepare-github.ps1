@@ -29,6 +29,15 @@ $files = @(
     'src/Desktop/ContinuationTicket.cs', 'tests/suites/ContinuationTicketTests.cs', 'src/Desktop/ContinuationAdmission.cs', 'tests/suites/ContinuationAdmissionTests.cs',
     'src/Desktop/DesktopConversationClient.cs', 'tests/suites/DesktopConversationClientTests.cs', 'src/Desktop/DesktopContinuationWorkflow.cs', 'tests/suites/DesktopContinuationWorkflowTests.cs',
     'src/Desktop/DesktopAppRelay.cs', 'tests/suites/DesktopAppRelayTests.cs',
+    'bridge_cli.py', 'pyproject.toml', 'config/agents.example.toml', 'config/delegation-instructions.md',
+    'docs/local-ai-bridge.md', 'docs/local-ai-bridge-validation.md',
+    'ai_bridge/__init__.py', 'ai_bridge/__main__.py', 'ai_bridge/agents.example.toml',
+    'ai_bridge/cli.py', 'ai_bridge/process_manager.py', 'ai_bridge/profile_manager.py',
+    'ai_bridge/security.py', 'ai_bridge/server.py', 'ai_bridge/storage.py', 'ai_bridge/task_manager.py', 'ai_bridge/workspace.py',
+    'ai_bridge/providers/__init__.py', 'ai_bridge/providers/_guard.py', 'ai_bridge/providers/_output.py',
+    'ai_bridge/providers/codex.py', 'ai_bridge/providers/gemini.py', 'ai_bridge/providers/antigravity.py', 'ai_bridge/providers/gemini-settings.json',
+    'tests/test_bridge_execution.py', 'tests/test_bridge_profiles.py', 'tests/test_bridge_providers.py', 'tests/test_bridge_tasks.py', 'tests/test_bridge_worker.py',
+    'scripts/bridge_codex_check.py', 'scripts/bridge_primary_smoke.py', 'scripts/bridge_smoke.py',
     'integrations/vscode/package.json', 'integrations/vscode/extension.js', 'integrations/vscode/README.md',
     'integrations/vscode/pack.ps1', 'integrations/vscode/extension.vsixmanifest', 'integrations/vscode/[Content_Types].xml'
 )

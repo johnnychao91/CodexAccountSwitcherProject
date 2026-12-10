@@ -1,0 +1,88 @@
+# Local AI bridge
+
+Use a primary Codex chat to delegate to a signed-in CLI and retrieve its answer while continuing other work. The bridge uses Python 3.11 or newer and the standard library. It runs on native Windows. Git is required for write tasks. Each provider still contacts its own service under its subscription and quota.
+
+## Set up in PowerShell
+
+Run from the checkout. Choose a Python interpreter whose `--version` reports 3.11 or newer. On the validation host `python` is 3.12 and the Windows `py` launcher defaults to 3.10.
+
+```powershell
+python -m venv --without-pip .venv
+$bridge = (Resolve-Path .\bridge_cli.py).Path
+$python = (Resolve-Path .\.venv\Scripts\python.exe).Path
+& $python -I $bridge init
+& $python -I $bridge doctor
+& $python -I $bridge auth codex-secondary
+& $python -I $bridge register-mcp
+```
+
+There are no runtime packages to download for the source checkout. For a conventional package installation, use a pip-enabled virtual environment and `python -m pip install .`. Its console command is `ai-bridge`.
+
+`init` creates a private `agents.toml` without replacing an existing file. The default directory is `%LOCALAPPDATA%\AI Bridge` on Windows. Set `AI_BRIDGE_HOME` before initialization and registration to select another private directory outside repositories. Authentication, SQLite history, logs and provider sessions belong outside version control. Only the public example profiles ship in this repository.
+
+During secondary Codex login, choose **Sign in with ChatGPT** and verify the account in the browser yourself. Do not copy a primary or Roster auth file. The command sets the secondary home only in the child process and uses the isolated file credential store. For Antigravity or Gemini, use `auth antigravity` or `auth gemini` to launch the provider's interactive CLI. Follow its own Google account sign-in flow. Google profiles default to the existing user's provider state. Antigravity can use the OS keyring. A separate Google configuration folder does not prove a distinct Google identity.
+
+Registration calls the official `codex mcp add` command for `local-ai-bridge`. It verifies the resulting entry and compares other configuration values. A conflicting entry with that name is preserved and reported. Keep the checkout and virtual environment at those paths. Open a fresh primary chat if an existing chat has not loaded the server. To unregister only this entry, use `codex mcp remove local-ai-bridge` with your primary CLI. The optional [primary instructions](../config/delegation-instructions.md) can be appended manually to your existing primary `AGENTS.md`. Registration does not install or overwrite instructions.
+
+## Delegate a task
+
+In a primary Codex chat, try **“Use local-ai-bridge to ask Antigravity for a read-only review of this project's README. Retrieve its answer and tell me which suggestions you agree with.”**
+
+For a direct CLI test, set `$python` and `$bridge` as above.
+
+```powershell
+$task = (& $python -I $bridge run antigravity "Summarize the README in two sentences." --cwd .) | ConvertFrom-Json
+& $python -I $bridge wait $task.task_id --timeout 15
+& $python -I $bridge result $task.task_id
+& $python -I $bridge history --agent-id antigravity
+```
+
+Additional commands include `agents`, `status ID`, `cancel ID`, `review ID` and `message AGENT SESSION MESSAGE`. Start the stdio server with `serve`. The worker starts automatically on submission and exits after about 90 idle seconds. `worker` runs it in the foreground for diagnosis. A lock prevents duplicate schedulers for the same private root.
+
+Register another profile with `add-agent my-codex codex`, then use `auth my-codex`. Edit its entry in the private TOML file to configure its display name, explicit executable path, optional model, enabled flag, timeout in seconds, concurrent task count, modes and provider options. Each additional Codex profile gets its own subdirectory under `profiles`. Changes apply on subsequent requests. A queued task fails if its bound provider identity changes.
+
+| MCP tool | Result |
+|---|---|
+| `list_agents` | Installed version, configured and enforceable modes, login probe, resume capability and queued/running counts |
+| `submit_task` | Task ID after admission and worker startup. Provider completion happens asynchronously. |
+| `get_task_status`, `wait_for_task` | State, timestamps, elapsed seconds, progress and errors. Waits accept 0–60 seconds. |
+| `get_task_result` | Final response, exit code, provider session ID, workspace, changed files and diff summary |
+| `send_message` | New task ID for an explicit bridge-owned read-only session in the original workspace |
+| `cancel_task` | Immediate queued cancellation or a termination request for the active process tree |
+| `list_tasks` | Latest 100 matching records, optionally filtered by agent, absolute project directory or state |
+| `review_changes` | Review data for a terminal task, including added, modified and deleted paths, text diff and commits |
+
+`submit_task` takes `agent_id`, `prompt`, an absolute `working_directory`, `task_name` and `execution_mode`. Optional arguments are `timeout`, an explicit `session_id` and `context_files` (relative UTF-8 paths, 32 files and 128 KiB combined). For writes, context comes from the checked-out base revision. Google CLIs may offer no independent non-interactive login-status command. In that case the bridge reports `unknown` and can show the time of the last successful execution.
+
+## Provider boundaries
+
+| Provider | How the bridge invokes it | Modes and limitations |
+|---|---|---|
+| Codex | Bundled executable or a configured native CLI, `exec --json` with stdin and an explicit sandbox | Separate `CODEX_HOME`, home paths and file credentials for each account. Unattended workers disable approval escalation, external tools and network-enabled workspace writes. Read-only session resumption requires a compatible `exec resume`. |
+| Antigravity | Official `agy` CLI, stream-JSON input/output, working directory set on the process | Read-only plan mode with explicit permission denies for writes, commands, MCP and URL tools. Continuation uses an explicit conversation UUID. A conflicting active customization blocks execution. |
+| Gemini | Official CLI or its installed Node entry point, stream JSON and explicit resume when supported | Read-only tool allowlist, OAuth selection and restricted settings. Incompatible settings, dotenv overrides, extensions or admin policy can block execution. Google is transitioning users to Antigravity. Verify eligibility for your account before installing Gemini CLI. |
+
+No adapter runs a shell wrapper or takes arbitrary extra CLI arguments. Model prompts go through stdin. The adapter checks the installed version and help. Configuration can narrow available modes. Windows npm installs may require setting `executable` to the official Gemini JavaScript entry point. The bridge runs it with Node. It does not execute `.cmd` files. There is no automatic API-key fallback, account rotation or quota retry.
+
+Provider references include [Codex non-interactive execution](https://developers.openai.com/codex/noninteractive), [Windows sandbox support](https://developers.openai.com/codex/windows), [Codex MCP](https://developers.openai.com/codex/mcp), [Antigravity headless mode](https://antigravity.google/docs/cli/headless/), [Antigravity permissions](https://antigravity.google/docs/cli-permissions/), [Gemini headless mode](https://geminicli.com/docs/cli/headless/) and Google's [Gemini CLI transition notice](https://geminicli.com/).
+
+## Execution, privacy and recovery
+
+The stdio server communicates with a single detached local worker through short SQLite transactions. There is no network listener. Tasks move from `queued` to `running` and finish as `completed`, `failed`, `cancelled` or `timed_out`. A replacement worker marks abandoned running records `interrupted`. It can start queued work that has never run. It never replays an interrupted edit. On Windows, providers enter a kill-on-close Job Object before execution. On POSIX, cancellation uses a process group. Abrupt worker death on POSIX does not give the same descendant cleanup guarantee.
+
+For writes, the worker creates a unique branch `ai/<agent-id>/<task-id>` and a new worktree under a sibling of the private state directory (by default `AI Bridge Worktrees`). This lets the Windows restricted token reach the worktree while credentials keep their private permissions. To change the destination, add a top-level `[bridge]` table with an absolute `worktree_root` in the private TOML. Choose a local directory outside repositories and protected provider state.
+
+The source branch, staged changes and untracked files stay in place. `dirty_base` reports when uncommitted work was excluded. A dirty or untracked subdirectory may be absent from the base commit. Independent worktrees can still produce conflicting edits. Review and integrate changes yourself. The bridge never merges, pushes, resets, deletes worktrees or removes branches. A write-enabled follow-up must start a new task from a reviewed commit. Read-only tasks can use non-Git directories and never attribute other people's changes to the worker.
+
+Review captures the final tree relative to the recorded base, including commits and untracked text. The stored diff is bounded to 1 MiB. Binary, sensitive and linked content may be withheld. Use the retained worktree to inspect larger changes. The task database contains prompts and responses, so give only your OS account access. It is not encrypted by the bridge. Recognizable keys, credentials and environment secret values are redacted. Arbitrary prose may still contain personal information. Never submit credentials as task context. By default the bridge discards raw CLI streams after parsing. To diagnose an individual profile, set `provider_options = { save_diagnostics = true }` in its private entry. This saves bounded, redacted stdout and stderr outside the repository.
+
+Providers may maintain their own logs and sessions. Read-only refers to the delegated project. Provider authentication and session state can still change normally. Use trusted CLI installations and private bridge configuration. The bridge is designed for one local OS user. It does not defend against another process running with that same user's full privileges.
+
+## Troubleshooting and verification
+
+- If a provider is absent, configure its official executable and run `doctor` again. Never point a profile at an editor executable or at another provider to suppress a missing-tool error.
+- For a login error, sign in to that profile. For a rate limit, wait for the provider's reset. Unsupported isolation, conflicting hooks or external tools are grounds to reject a task. Do not turn off organizational policy or enable unrestricted execution.
+- If a task is interrupted, inspect its retained worktree and result before choosing whether to submit a new one. Preserve the SQLite database if you need task history.
+- Run the offline suite with `python -m unittest discover -s tests -p "test_bridge_*.py"`. It uses temporary Git repositories, mock providers and disposable subprocesses. Node enables the black-box worker test.
+- Probe the registered stdio server without a model call with `python -I scripts/bridge_smoke.py`. Add an agent ID to submit a real disposable marker task and a session follow-up. `python -I scripts/bridge_primary_smoke.py antigravity` also consumes a primary Codex turn and verifies the delegated task record and answer.
+- See the [validation report](local-ai-bridge-validation.md) for the checks actually run on this host.

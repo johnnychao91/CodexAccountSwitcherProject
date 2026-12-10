@@ -75,3 +75,12 @@ local-private/
 .vscode/
 Thumbs.db
 Desktop.ini
+
+# Optional Python bridge and private user configuration
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+agents.toml
+oauth_creds.json
+.gemini/

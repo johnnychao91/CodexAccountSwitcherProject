@@ -1,0 +1,22 @@
+{
+  "security": {
+    "auth": {"enforcedType": "oauth-personal", "selectedType": "oauth-personal"},
+    "disableYoloMode": true,
+    "allowedExtensions": ["(?!)"]
+  },
+  "advanced": {"ignoreLocalEnv": true},
+  "general": {"enableAutoUpdate": false, "plan": {"enabled": false}, "checkpointing": {"enabled": false}},
+  "tools": {
+    "sandbox": false,
+    "core": ["read_file", "list_directory", "glob", "search_file_content"],
+    "discoveryCommand": "",
+    "callCommand": ""
+  },
+  "hooksConfig": {"enabled": false},
+  "ide": {"enabled": false},
+  "mcp": {"serverCommand": ""},
+  "skills": {"enabled": false},
+  "telemetry": {"enabled": false, "logPrompts": false},
+  "experimental": {"autoMemory": false, "enableAgents": false, "worktrees": false},
+  "useWriteTodos": false
+}

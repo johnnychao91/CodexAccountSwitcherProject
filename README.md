@@ -2,6 +2,10 @@
 
 Windows 原生、繁體中文的本機帳號管理小工具。使用 Windows 10 / 11 x64 與 .NET Framework 4.8，無須安裝 Python、Node.js 或額外套件。從 GitHub 取得原始碼後，雙擊根目錄的「Codex帳號切換器.cmd」即可開啟；若缺少執行檔或設定檔，啟動器會先自動建置。也可手動執行 `powershell -ExecutionPolicy Bypass -File .\build.ps1`，再開啟 `release\v1.6.33\CodexRoster.exe`。
 
+## 選用的本機 AI 委派
+
+主要 Codex 可以透過 MCP 將工作交給獨立的 Codex 帳號、Antigravity 或 Gemini CLI，並在同一個對話取回結果。這是獨立的 Python 工具。原有的 Roster 桌面程式與帳號切換流程不需要安裝它。請參閱[安裝、登入與驗證指南](docs/local-ai-bridge.md)。
+
 ## 新電腦開始使用
 
 1. 使用 Windows 10 / 11 x64、.NET Framework 4.8，並先安裝官方 Codex 桌面 App。
