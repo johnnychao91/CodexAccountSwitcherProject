@@ -89,7 +89,7 @@ async def quota_cards():
 def main():
     p = argparse.ArgumentParser(prog="ai-bridge")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("init", "doctor", "agents", "serve", "worker", "register-mcp", "quota"):
+    for name in ("init", "doctor", "agents", "serve", "worker", "register-mcp", "quota", "routing", "save-routing"):
         sub.add_parser(name)
     a = sub.add_parser("add-agent")
     a.add_argument("id")
@@ -123,6 +123,9 @@ def main():
         cmd = args.cmd
         if cmd == "init":
             return {"config": str(init_config())}
+        if cmd in ("routing", "save-routing"):
+            from .routing import page
+            return await page(sys.stdin.buffer.read(65537) if cmd == "save-routing" else None)
         if cmd == "quota":
             return await quota_cards()
         if cmd == "add-agent":

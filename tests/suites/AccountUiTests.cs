@@ -39,6 +39,32 @@ namespace CodexAccountSwitcher
                 }
                 finally { view.Window.Close(); }
             });
+            test("Routing demo keeps navigation and rule edits isolated", delegate
+            {
+                var view = new MainView(true);
+                try
+                {
+                    Click(view, "RoutingNav");
+                    Check(((Grid)view.Window.FindName("RoutingPage")).Visibility == Visibility.Visible);
+                    Check(((Grid)view.Window.FindName("QuotaPage")).Visibility == Visibility.Collapsed);
+                    var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var rules = (System.Collections.Generic.List<RoutingRule>)typeof(MainView).GetField("routingRules", flags).GetValue(view);
+                    var add = (Button)typeof(MainView).GetField("routingAdd", flags).GetValue(view);
+                    var save = (Button)typeof(MainView).GetField("routingSave", flags).GetValue(view);
+                    var image = (ComboBox)typeof(MainView).GetField("routingImage", flags).GetValue(view);
+                    Check(image.Items.Count == 2 && rules.Count == 1);
+                    add.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Check(rules.Count == 2 && rules[1].Source == "antigravity:gpt");
+                    save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Check(((TextBlock)typeof(MainView).GetField("routingStatus", flags).GetValue(view)).Text.Contains("未寫入"));
+                    Click(view, "QuotaNav");
+                    Click(view, "RoutingNav");
+                    Check(rules.Count == 2);
+                    Click(view, "AccountsNav");
+                    Check(((Grid)view.Window.FindName("RoutingPage")).Visibility == Visibility.Collapsed);
+                }
+                finally { view.Window.Close(); }
+            });
             test("Quota transport distinguishes an absent limit from an exhausted limit", delegate
             {
                 Func<double, string> payload = value => Json.Encode(new[] { new { Name = "Test", Source = "Agent",

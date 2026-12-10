@@ -1,5 +1,6 @@
 """Local task API and scheduler. Only the elected worker claims tasks."""
 import asyncio
+from dataclasses import replace
 from collections import Counter
 from contextlib import contextmanager
 import hashlib
@@ -117,8 +118,24 @@ class Manager:
                     "enabled": a.enabled, "execution": counts or {"running": 0, "queued": 0}}
         return await asyncio.gather(*(describe(a) for a in load_agents().values()))
 
+    async def route_task(self, kind, target=None, prompt=None, working_directory=None, task_name=None,
+                         execution_mode="read_only", context_files=None, timeout=None):
+        from .routing import resolve
+        route = await resolve(kind, target, execution_mode)
+        if prompt is None or route["action"] != "delegate":
+            return route
+        if not working_directory or not prompt.strip():
+            raise ValueError("Provide a prompt and an absolute working_directory for delegation")
+        if kind == "image":
+            prompt = ("Generate the requested original image using the native image generation tool. "
+                      "Return its actual artifact path or report the failure. Do not edit project files.\n\n" + prompt)
+        queued = await self.submit_task(route["agent_id"], prompt, working_directory, task_name or "Roster " + kind,
+                                        execution_mode, timeout=timeout, context_files=context_files,
+                                        routed_model=route.get("model"))
+        return {**route, **queued}
+
     async def submit_task(self, agent_id, prompt, working_directory, task_name, execution_mode,
-                          session_id=None, timeout=None, context_files=None):
+                          session_id=None, timeout=None, context_files=None, *, routed_model=None):
         agent = load_agents().get(agent_id)
         if agent is None or not agent.enabled:
             raise ValueError("Unknown or disabled agent")
@@ -145,12 +162,13 @@ class Manager:
         require_mode(agent, info, execution_mode, session_id)
         if session_id is not None:
             old = self.store.previous(agent_id, session_id)
+            routed_model = old.get("routed_model")
             if (execution_mode != "read_only" or old["execution_mode"] != execution_mode or
                     old["working_directory"] != str(p) or old["identity"] != identity(agent)):
                 raise ValueError("Resume requires the original read-only workspace and unchanged agent profile")
         request = dict(agent_id=agent_id, prompt=redact(prompt), working_directory=str(p), task_name=redact(task_name),
                        execution_mode=execution_mode, session_id=session_id, timeout=timeout,
-                       context_files=paths, identity=identity(agent))
+                       context_files=paths, identity=identity(agent), routed_model=routed_model)
         ident = self.store.add(request)
         try:
             await ensure_worker(self.root)
@@ -231,6 +249,10 @@ async def execute(store, root, ident, req):
         agent = load_agents()[req["agent_id"]]
         if req["identity"] != identity(agent):
             raise ValueError("Agent configuration changed after submission")
+        if req.get("routed_model"):
+            if agent.provider != "antigravity" or not req["routed_model"].startswith("gpt-"):
+                raise ValueError("Invalid routed GPT model")
+            agent = replace(agent, model=req["routed_model"])
         mode = req["execution_mode"]
         info = await providers.inspect_agent(agent)
         require_mode(agent, info, mode, req["session_id"])

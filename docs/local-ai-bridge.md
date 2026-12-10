@@ -24,6 +24,18 @@ During secondary Codex login, choose **Sign in with ChatGPT** and verify the acc
 
 Registration calls the official `codex mcp add` command for `local-ai-bridge`. It verifies the resulting entry and compares other configuration values. A conflicting entry with that name is preserved and reported. Keep the checkout and virtual environment at those paths. Open a fresh primary chat if an existing chat has not loaded the server. To unregister only this entry, use `codex mcp remove local-ai-bridge` with your primary CLI. The optional [primary instructions](../config/delegation-instructions.md) can be appended manually to your existing primary `AGENTS.md`. Registration does not install or overwrite instructions.
 
+## Roster model preferences
+
+Open **模型與規則** and save an image default or add ordered GPT rules. The page and the MCP server use the same user-local `routing.json` beside `agents.toml`. The file contains only option IDs and structured comparisons. No account tokens or prompts are saved in it. The CLI command `& $python -I $bridge routing` shows the catalog and current read-only decision. Opening the page or saving settings queries current availability. Each new routed GPT request evaluates fresh quota data.
+
+With a fresh primary chat, ask “依 Roster 設定產生一張原創圖” or “照 Roster 的 GPT 規則分派這項檢查”. The MCP server advertises `route_task` and its usage instructions. If your client ignores server instructions, use the [optional primary instructions](../config/delegation-instructions.md). The bridge cannot intercept calls made directly to another tool or change the model of an active chat.
+
+- Call `route_task` with `kind` set to `image` or `gpt`. Omit the prompt to preview. To run, provide a prompt and an absolute project directory in `working_directory`. By default the mode is `read_only`. Images are always read-only with respect to the project. The provider can produce separate image artifacts. Verify the actual returned file before relying on it.
+- Omit `target` to use settings. To override once, pass an ID like `primary:image`, `codex-secondary:image`, `antigravity:image`, `primary:gpt`, `codex-secondary:gpt` or `antigravity:gpt`. Names before the colon refer to the configured profile. Reserve `primary` for the current chat. Explicitly requested unavailable providers fail without substitution.
+- The actions `primary_image_tool` and `primary` ask the current chat to perform the work. Only `delegate` with a prompt queues a worker and returns a task ID. Use normal wait and result tools. Direct `submit_task` and follow-ups keep their designated provider.
+- Rules run top to bottom. The default condition compares the lowest reported remaining percentage across windows. A missing selected window or an invalid value cannot satisfy a condition. The target must support the requested mode and have positive known quota. A matching but unusable target is skipped. No match returns control to primary. There is no cross-account retry after failure.
+- Antigravity shares its Claude and GPT budget. The first exact GPT model ID from `agy models` is pinned to the delegated request and follow-ups. Shared quota alone never selects Claude or Gemini. [Nano Banana 2](https://antigravity.google/docs/models/) is an image tool in Antigravity. Codex uses its built-in tool without a selectable backend version. Secondary profiles are listed for images when authenticated and their CLI reports the stable image generation feature enabled. Availability checks do not spend an image turn or guarantee remaining image quota.
+
 ## Delegate a task
 
 To view quota in Codex Roster, open **額度總覽** in the sidebar. The source checkout's virtual environment runs `bridge_cli.py quota` when you open the page, refresh it, or leave it visible for another minute. The original account list still uses Roster's own usage reader. Bridge profiles are display-only and do not enter Roster's switch order. You can also run `& $python -I $bridge quota` in PowerShell.
@@ -48,6 +60,7 @@ Register another profile with `add-agent my-codex codex`, then use `auth my-code
 | MCP tool | Result |
 |---|---|
 | `list_agents` | Installed version, configured and enforceable modes, login probe, resume capability and queued/running counts |
+| `route_task` | Evaluate a Roster preference, handle locally or queue the selected provider. |
 | `submit_task` | Task ID after admission and worker startup. Provider completion happens asynchronously. |
 | `get_task_status`, `wait_for_task` | State, timestamps, elapsed seconds, progress and errors. Waits accept 0–60 seconds. |
 | `get_task_result` | Final response, exit code, provider session ID, workspace, changed files and diff summary |

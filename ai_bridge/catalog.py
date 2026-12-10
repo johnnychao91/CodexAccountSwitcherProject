@@ -1,0 +1,128 @@
+﻿"""Discover supported bridge targets without inventing model availability."""
+import asyncio
+import math
+from pathlib import Path
+import re
+import tempfile
+
+from .codex_quota import codex_quota
+from .process_manager import run_process
+from .profile_manager import agent_env
+from .providers import command_env, inspect_agent, validate_workspace
+from .quota import google_quota
+
+
+async def _not_cancelled():
+    return False
+
+
+async def _codex_image(agent):
+    if not agent.executable:
+        return False
+    try:
+        with tempfile.TemporaryDirectory(prefix="ai-bridge-features-") as cwd:
+            validate_workspace(agent, Path(cwd))
+            out, _, code, state = await run_process(
+                [agent.executable, "features", "list"], Path(cwd),
+                command_env(agent, "read_only", agent_env(agent)), None, 8, _not_cancelled, lambda _: None)
+            return (code == 0 and state == "completed"
+                    and bool(re.search(r"(?m)^image_generation\s+stable\s+true\s*$", out)))
+    except (OSError, ValueError):
+        return False
+
+
+async def _agy_model(agent):
+    try:
+        executable = Path(agent.executable) if agent.executable else None
+        if not executable or not executable.is_absolute() or executable.suffix.lower() in {".cmd", ".bat", ".ps1"}:
+            return None
+        env = command_env(agent, "read_only", agent_env(agent))
+        with tempfile.TemporaryDirectory(prefix="ai-bridge-models-") as directory:
+            cwd = Path(directory)
+            validate_workspace(agent, cwd)
+            stdout, _, code, state = await run_process(
+                [str(executable), "models"], cwd, env, None, 8, _not_cancelled, lambda _: None)
+        if code != 0 or state != "completed":
+            return None
+        for line in stdout.splitlines():
+            line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip().lstrip("│| ")
+            first = re.split(r"\s+|[│|]", line, maxsplit=1)[0]
+            if re.fullmatch(r"gpt-[a-z0-9][a-z0-9._-]{0,123}", first):
+                return first
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def _windows(rows, provider):
+    windows = {}
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        label = row.get("label", "")
+        if not isinstance(label, str):
+            continue
+        if provider == "antigravity":
+            if not re.search(r"claude\s+(?:and|&)\s+gpt\s+models", label, re.I):
+                continue
+            period = label.split("·", 1)[-1].lower()
+            key = "five_hour" if re.search(r"five[ -]hour|5[ -]hour", period) else "weekly" if "weekly" in period else None
+        else:
+            key = {"5 小時": "five_hour", "每週": "weekly"}.get(label)
+        if key:
+            value = row.get("remaining")
+            windows[key] = float(value) if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 100 else None
+    return windows
+
+
+async def _one(agent):
+    if not agent.enabled or "read_only" not in agent.modes:
+        def disabled(kind, name):
+            return {"Id": agent.id + ":" + kind, "Name": agent.display_name + name,
+                    "Available": False, "Note": "已停用或未開放唯讀工作。"}
+        image = disabled("image", " Nano Banana 2") if agent.provider == "antigravity" else None
+        return disabled("gpt", " GPT"), image, None, {}
+    probe, quota, model = await asyncio.gather(
+        inspect_agent(agent),
+        codex_quota(agent) if agent.provider == "codex" else google_quota(agent),
+        _agy_model(agent) if agent.provider == "antigravity" else _codex_image(agent),
+        return_exceptions=True)
+    if not isinstance(probe, dict):
+        probe = {}
+    usable = bool(agent.enabled and probe.get("available") and "read_only" in probe.get("modes", []))
+    if agent.provider == "antigravity" and isinstance(quota, list) and any(
+            "請先登入" in row.get("note", "") for row in quota if isinstance(row, dict)):
+        usable = False
+    if probe.get("authentication") in ("required", "unauthenticated"):
+        usable = False
+    target = usable and (agent.provider == "codex" or isinstance(model, str))
+    if not usable:
+        note = "此代理程式目前無法安全使用，請檢查安裝、登入及設定。"
+    elif agent.provider == "antigravity" and not isinstance(model, str):
+        note = "目前無法從官方模型清單確認 GPT 模型；仍可查看共用額度。"
+    else:
+        note = "可供橋接使用。"
+    source = {"Id": agent.id + ":gpt", "Name": agent.display_name + " GPT", "Available": target, "Note": note}
+    image = None
+    if agent.provider == "antigravity":
+        image = {"Id": agent.id + ":image", "Name": agent.display_name + " Nano Banana 2", "Available": usable,
+                 "Note": "使用 Antigravity 生圖。" if usable else "此代理程式目前無法安全使用。"}
+    elif model is True and probe.get("authentication") == "authenticated":
+        image = {"Id": agent.id + ":image", "Name": agent.display_name + " 內建生圖",
+                 "Available": usable, "Note": "使用此 Codex 設定檔的內建生圖工具。"}
+    return source, image, model if isinstance(model, str) else None, _windows(quota, agent.provider)
+
+
+async def discover(agents):
+    selected = [agent for agent in agents.values() if agent.provider in {"codex", "antigravity"}]
+    results = await asyncio.gather(*(_one(agent) for agent in selected))
+    catalog = {"ImageOptions": [{"Id": "primary:image", "Name": "Codex 內建生圖", "Available": True,
+                                 "Note": "使用目前主控的生圖工具，未指定固定版本。"}],
+               "Sources": [], "models": {}, "quotas": {}}
+    for source, image, model, quota in results:
+        catalog["Sources"].append(source)
+        catalog["models"][source["Id"]] = model
+        catalog["quotas"][source["Id"]] = quota
+        if image:
+            catalog["ImageOptions"].append(image)
+    return catalog

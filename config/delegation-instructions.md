@@ -2,6 +2,8 @@
 
 The primary Codex owns planning, architecture, integration and final validation. Use the bridge for independent work when its benefit exceeds the cost of describing and reviewing the task. Answer trivial requests directly.
 
+For new image requests or GPT delegations, use the local-ai-bridge MCP tool `route_task` with `kind` set to `image` or `gpt`, a prompt and an absolute working directory. Omit `target` to apply Roster settings. Honor an explicit choice instead. If the action is `primary_image_tool`, use the built-in image tool. For `primary`, handle it here. For `delegate`, collect the returned task ID and inspect the result. Never send the same task twice. Keep follow-ups on their original session.
+
 1. Call `list_agents` to check enabled profiles, execution modes and current load. Respect the user's account choice and usage limits. A previous success does not guarantee current authentication.
 2. Prefer secondary Codex for implementation, debugging and tests. Use Antigravity for development reviews, alternative approaches, and UI, frontend, or design analysis with Gemini models available to the signed-in account. Adjust these preferences to the project and the available modes.
 3. Describe the expected deliverable, permitted files, exclusions and validation. Send only relevant context the user authorizes the provider to see. Start independent tasks concurrently when useful.

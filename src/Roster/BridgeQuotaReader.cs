@@ -44,12 +44,38 @@ namespace CodexAccountSwitcher
             return value == null ? optional : value.Length <= max && (optional || !String.IsNullOrWhiteSpace(value));
         }
 
-        internal static Task<QuotaCard[]> ReadAsync(CancellationToken token)
+        internal static int PrintPrimary()
         {
-            return Task.Run(() => Read(token), token);
+            try
+            {
+                string storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexAccountSwitcher");
+                var account = Account.Parse(Files.ReadAuth(Path.Combine(Installation.CodexHome, "auth.json")));
+                using (var session = new UsageSession())
+                {
+                    var usage = session.ReadAsync(Installation.CliExe(), storage, account, CancellationToken.None).GetAwaiter().GetResult();
+                    if (usage.GetAvailability(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1)) == UsageAvailability.Unknown) return 1;
+                    var windows = new System.Collections.Generic.Dictionary<string, double?>();
+                    if (usage.FiveHour != null) windows["five_hour"] = usage.FiveHour.RemainingPercent;
+                    if (usage.Weekly != null) windows["weekly"] = usage.Weekly.RemainingPercent;
+                    Console.WriteLine(Json.Encode(windows));
+                    return 0;
+                }
+            }
+            catch { return 1; }
         }
 
-        private static QuotaCard[] Read(CancellationToken token)
+        internal static Task<QuotaCard[]> ReadAsync(CancellationToken token)
+        {
+            return Task.Run(() => Parse(Read("quota", null, token)), token);
+        }
+
+        internal static Task<string> RoutingAsync(string command, string input, CancellationToken token)
+        {
+            if (command != "routing" && command != "save-routing") throw new ArgumentException("Invalid command");
+            return Task.Run(() => Read(command, input, token), token);
+        }
+
+        private static string Read(string command, string input, CancellationToken token)
         {
             try
             {
@@ -58,33 +84,38 @@ namespace CodexAccountSwitcher
                 DirectoryInfo releaseVersion = new DirectoryInfo(exeDir);
                 DirectoryInfo release = releaseVersion.Parent;
                 if (!Regex.IsMatch(releaseVersion.Name, @"^v\d+\.\d+\.\d+$", RegexOptions.IgnoreCase) || release == null ||
-                    !String.Equals(release.Name, "release", StringComparison.OrdinalIgnoreCase) || release.Parent == null) return Unavailable();
+                    !String.Equals(release.Name, "release", StringComparison.OrdinalIgnoreCase) || release.Parent == null) return null;
                 string root = release.Parent.FullName;
                 string python = Path.Combine(root, ".venv", "Scripts", "python.exe");
                 string bridge = Path.Combine(root, "bridge_cli.py");
                 if (!File.Exists(python) || !File.Exists(bridge))
-                    return new[] { new QuotaCard { Name = "AI Bridge", Source = "本機", Note = "尚未安裝本機 AI Bridge，請依專案指南建立 Python 環境。", Lines = new QuotaLine[0] } };
-                var start = new ProcessStartInfo(python, "-I \"" + bridge + "\" quota") {
+                    return command == "quota" ? Json.Encode(new[] { new { Name = "AI Bridge", Source = "本機", Note = "尚未安裝本機 AI Bridge，請依專案指南建立 Python 環境。", Lines = new object[0] } }) : null;
+                var start = new ProcessStartInfo(python, "-I \"" + bridge + "\" " + command) {
                     WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
-                    RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
+                    RedirectStandardInput = input != null, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
                     StandardErrorEncoding = Encoding.UTF8
                 };
                 using (var process = new Process { StartInfo = start })
                 {
-                    if (!process.Start()) return Unavailable();
+                    if (!process.Start()) return null;
                     Task<string> output = Task.Run(() => ReadBounded(process.StandardOutput));
                     Task<string> errors = Task.Run(() => ReadBounded(process.StandardError));
                     using (var registration = token.Register(() => Kill(process)))
                     {
-                        if (!process.WaitForExit(40000)) { Kill(process); return Unavailable(); }
+                        if (input != null)
+                        {
+                            var bytes = Encoding.UTF8.GetBytes(input);
+                            using (var stream = process.StandardInput.BaseStream) stream.Write(bytes, 0, bytes.Length);
+                        }
+                        if (!process.WaitForExit(45000)) { Kill(process); return null; }
                         token.ThrowIfCancellationRequested();
-                        if (!Task.WaitAll(new Task[] { output, errors }, 2000) || process.ExitCode != 0 || output.Result == null) return Unavailable();
-                        return Parse(output.Result);
+                        if (!Task.WaitAll(new Task[] { output, errors }, 2000) || process.ExitCode != 0 || output.Result == null) return null;
+                        return output.Result;
                     }
                 }
             }
             catch (OperationCanceledException) { throw; }
-            catch (Exception) { return Unavailable(); }
+            catch (Exception) { return null; }
         }
 
         private static string ReadBounded(StreamReader reader)

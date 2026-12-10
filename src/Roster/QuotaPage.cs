@@ -76,7 +76,8 @@ namespace CodexAccountSwitcher
         {
             Element<Grid>("AccountsPage").Visibility = show ? Visibility.Collapsed : Visibility.Visible;
             Element<Grid>("QuotaPage").Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var name in new[] { "AccountsNav", "QuotaNav" })
+            Element<Grid>("RoutingPage").Visibility = Visibility.Collapsed;
+            foreach (var name in new[] { "AccountsNav", "QuotaNav", "RoutingNav" })
             {
                 var button = Element<Button>(name);
                 bool selected = show == (name == "QuotaNav");

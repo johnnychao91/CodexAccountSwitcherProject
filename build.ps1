@@ -16,7 +16,7 @@ foreach ($assembly in @('PresentationFramework.dll', 'PresentationCore.dll', 'Wi
         throw "The .NET Framework WPF assembly $assembly was not found in $wpf. Install or repair .NET Framework 4.8."
     }
 }
-$release = Join-Path $OutputRoot 'release\v1.6.34'
+$release = Join-Path $OutputRoot 'release\v1.6.35'
 New-Item -ItemType Directory -Force -Path $release | Out-Null
 $app = Join-Path $release 'CodexRoster.exe'
 $argsList = @('/nologo', '/target:winexe', '/main:CodexAccountSwitcher.Program', '/platform:x64', '/optimize+', '/codepage:65001',
@@ -41,6 +41,7 @@ $argsList += $appDesktopSources
 $argsList += (Join-Path $projectRoot 'src\Roster\App.cs')
 $argsList += (Join-Path $projectRoot 'src\Roster\QuotaPage.cs')
 $argsList += (Join-Path $projectRoot 'src\Roster\BridgeQuotaReader.cs')
+$argsList += (Join-Path $projectRoot 'src\Roster\RoutingPage.cs')
 $argsList += $testSources
 $argsList += (Join-Path $projectRoot 'tests\suites\LocalCodexSnapshotTests.cs')
 $archiveReference = '/reference:System.IO.Compression.dll'

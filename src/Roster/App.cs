@@ -134,6 +134,7 @@ namespace CodexAccountSwitcher
             Window.Icon = LoadArtwork("RosterIcon.ico", 32);
             Element<Image>("RosterLogo").Source = LoadArtwork("RosterLogo.png");
             InitializeQuotaPage();
+            InitializeRoutingPage();
             Click("CaptionMinimizeButton", delegate { SystemCommands.MinimizeWindow(Window); });
             Click("CaptionMaximizeButton", delegate
             {
@@ -1317,6 +1318,9 @@ namespace CodexAccountSwitcher
             if (args.Length == 2 && args[0] == "--self-test") return SelfTests.Run(args[1]);
             if (args.Length == 2 && args[0] == "--preview")
             { var app = new Application(); new MainView(true).Render(args[1]); return 0; }
+            if (args.Length == 1 && args[0] == "--primary-quota") return BridgeQuotaReader.PrintPrimary();
+            if (args.Length == 2 && args[0] == "--preview-routing")
+            { var app = new Application(); var view = new MainView(true); view.ShowRoutingPage(); view.Render(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--preview-quota")
             { var app = new Application(); var view = new MainView(true); view.ShowQuotaPage(); view.Render(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--preview-wait")
