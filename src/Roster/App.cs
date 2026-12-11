@@ -134,6 +134,7 @@ namespace CodexAccountSwitcher
             Window.Icon = LoadArtwork("RosterIcon.ico", 32);
             Element<Image>("RosterLogo").Source = LoadArtwork("RosterLogo.png");
             InitializeQuotaPage();
+            InitializeBudgetAlerts();
             InitializeRoutingPage();
             Click("CaptionMinimizeButton", delegate { SystemCommands.MinimizeWindow(Window); });
             Click("CaptionMaximizeButton", delegate
@@ -239,7 +240,8 @@ namespace CodexAccountSwitcher
             automatic = new AutoSwitchController(new AutoSwitchHost
             {
                 ReadCurrent = delegate { string raw = Files.ReadAuth(Path.Combine(home, "auth.json")); return raw == null ? null : Account.Parse(raw); },
-                ReadAccounts = () => vault.Data.Accounts.ToList(), QueryUsage = QueryAutomaticUsage,
+                ReadAccounts = () => vault.Data.Accounts.OrderByDescending(a => BudgetPrimaryPreferred(a.Id)).ToList(), QueryUsage = QueryAutomaticUsage,
+                BudgetPaused = IsBudgetSecondaryPaused,
                 PrepareContinuation = (source, target, revalidate, token) => continuation.PrepareAsync(source, target, revalidate, token),
                 ReadQuotaWaitSource = () => continuation.WaitingForQuotaSourceId,
                 ObserveQuotaWait = (source, token) => continuation.ObserveQuotaWaitAsync(source, token),
@@ -1023,7 +1025,7 @@ namespace CodexAccountSwitcher
         private AccountRow RecommendedRow(DateTimeOffset now)
         {
             var rows = List.Items.Cast<AccountRow>().ToList();
-            var recommended = AccountUsage.SelectFirstEligible(rows.Select(r => r.Account),
+            var recommended = AccountUsage.SelectFirstEligible(rows.Where(r => !IsBudgetSecondaryPaused(r.Account.Id)).Select(r => r.Account),
                 account => { var row = rows.First(r => r.Account.Id == account.Id); return row.IsUsageRefreshing ? null : row.Usage; },
                 null, now, AccountRow.UsageMaxAge);
             return recommended == null ? null : rows.First(r => r.Account.Id == recommended.Id);
@@ -1168,6 +1170,7 @@ namespace CodexAccountSwitcher
             try
             {
                 Account target = Account.Parse(raw);
+                if (IsBudgetSecondaryPaused(target.Id)) throw new UserError("副帳號今日已暫停。可在「額度總覽」按「今天允許使用副帳號」再切換。");
                 string sourceRaw = Files.ReadAuth(Path.Combine(home, "auth.json"));
                 string sourceId = sourceRaw == null ? null : Account.Parse(sourceRaw).Id;
                 Installation.CheckConfig(home, target);
@@ -1318,6 +1321,7 @@ namespace CodexAccountSwitcher
             if (args.Length == 2 && args[0] == "--self-test") return SelfTests.Run(args[1]);
             if (args.Length == 2 && args[0] == "--preview")
             { var app = new Application(); new MainView(true).Render(args[1]); return 0; }
+            if (args.Length == 1 && args[0] == "--primary-budget-quota") return BridgeQuotaReader.PrintPrimary(true);
             if (args.Length == 1 && args[0] == "--primary-quota") return BridgeQuotaReader.PrintPrimary();
             if (args.Length == 2 && args[0] == "--preview-routing")
             { var app = new Application(); var view = new MainView(true); view.ShowRoutingPage(); view.Render(args[1]); return 0; }

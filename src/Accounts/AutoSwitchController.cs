@@ -10,6 +10,7 @@ namespace CodexAccountSwitcher
     public sealed class AutoSwitchHost
     {
         public Func<Account> ReadCurrent { get; set; }
+        public Func<string, bool> BudgetPaused { get; set; }
         public Func<IList<Account>> ReadAccounts { get; set; }
         // The host binds the response to this account and finishes owned-process cleanup before completing its Task.
         public Func<Account, CancellationToken, Task<AccountUsage>> QueryUsage { get; set; }
@@ -196,7 +197,7 @@ namespace CodexAccountSwitcher
             if (!StillCurrent(current.Id)) return "目前登入已變更，等待下次重新檢查。";
             if (attempt.QuotaRecovery && Availability(currentUsage) == UsageAvailability.Unknown)
                 return "等待額度重置：目前帳號額度尚未確認，稍後重新查詢。";
-            if (!attempt.QuotaRecovery && Availability(currentUsage) != UsageAvailability.Exhausted)
+            if (!attempt.QuotaRecovery && !Paused(current.Id) && Availability(currentUsage) != UsageAvailability.Exhausted)
                 return Availability(currentUsage) == UsageAvailability.Available ? "目前帳號仍有額度，繼續使用。" : "目前帳號額度未知，等待下次檢查。";
 
             Account candidate = null;
@@ -204,7 +205,7 @@ namespace CodexAccountSwitcher
             foreach (var account in ordered)
             {
                 token.ThrowIfCancellationRequested();
-                if (!ValidAccount(account)) continue;
+                if (!ValidAccount(account) || Paused(account.Id)) continue;
                 if (account.Id == current.Id)
                 {
                     if (!attempt.QuotaRecovery) continue;
@@ -232,7 +233,7 @@ namespace CodexAccountSwitcher
             }
             if (!StillCurrent(current.Id) || !SameCandidates(ordered, ReadAccounts(), current.Id))
                 return "登入或帳號順序已變更，等待下次重新檢查。";
-            if (!UsableSource(currentUsage, attempt.QuotaRecovery) || Availability(candidateUsage) != UsageAvailability.Available)
+            if (!UsableSource(current.Id, currentUsage, attempt.QuotaRecovery) || Paused(candidate.Id) || Availability(candidateUsage) != UsageAvailability.Available)
                 return "額度資料已過期，等待下次重新檢查。";
 
             attempt.CandidateId = candidate.Id;
@@ -277,13 +278,13 @@ namespace CodexAccountSwitcher
             SetState(AutoSwitchState.Rechecking, "正在再次確認目前與候選帳號額度…", current.Id, candidate.Id);
             // Recheck after backup so large histories cannot consume the quota freshness window.
             currentUsage = await QueryAsync(current, token);
-            if (!StillCurrent(current.Id) || !UsableSource(currentUsage, attempt.QuotaRecovery))
+            if (!StillCurrent(current.Id) || !UsableSource(current.Id, currentUsage, attempt.QuotaRecovery))
                 return "目前帳號已恢復額度或狀態改變，未套用候選帳號。";
             var latest = ReadAccounts();
             if (!SameCandidates(ordered, latest, current.Id)) return "候選帳號或順序已變更，等待下次重新檢查。";
             candidate = Find(latest, candidate.Id);
             candidateUsage = candidate.Id == current.Id ? currentUsage : await QueryAsync(candidate, token);
-            if (Availability(candidateUsage) != UsageAvailability.Available)
+            if (Paused(candidate.Id) || Availability(candidateUsage) != UsageAvailability.Available)
                 return "候選帳號已無可確認的額度，未變更登入，等待下次檢查。";
 
             // Both QueryUsage tasks have completed cleanup before this final quiet-period check.
@@ -291,7 +292,7 @@ namespace CodexAccountSwitcher
             token.ThrowIfCancellationRequested();
             if (!StillCurrent(current.Id) || !SameCandidates(ordered, ReadAccounts(), current.Id))
                 return "登入或候選帳號已變更，未套用候選帳號。";
-            if (!UsableSource(currentUsage, attempt.QuotaRecovery) || Availability(candidateUsage) != UsageAvailability.Available)
+            if (!UsableSource(current.Id, currentUsage, attempt.QuotaRecovery) || Paused(candidate.Id) || Availability(candidateUsage) != UsageAvailability.Available)
                 return "額度資料已過期或已到重設時間，未變更登入。";
 
             SetState(AutoSwitchState.Switching, candidate.Id == current.Id ? "目前帳號已恢復額度，正在重開原對話…" : "正在套用候選帳號並恢復相關程式…", current.Id, candidate.Id);
@@ -302,7 +303,7 @@ namespace CodexAccountSwitcher
                 // State observers may have initiated a manual change or cancellation.
                 if (!StillCurrent(current.Id) || !SameCandidates(ordered, ReadAccounts(), current.Id))
                     return "登入或候選帳號已變更，未套用候選帳號。";
-                if (!UsableSource(currentUsage, attempt.QuotaRecovery) || Availability(candidateUsage) != UsageAvailability.Available)
+                if (!UsableSource(current.Id, currentUsage, attempt.QuotaRecovery) || Paused(candidate.Id) || Availability(candidateUsage) != UsageAvailability.Available)
                     return "額度資料已過期或已到重設時間，未變更登入。";
                 // No await between the final check and commit. The host checks expected identity atomically with its write.
                 if (candidate.Id == attempt.SourceId) host.RetainCurrentAccount(candidate);
@@ -335,14 +336,14 @@ namespace CodexAccountSwitcher
             // all lookups finish cleanup before the workflow may send Stop.
             var sourceUsage = await QueryAsync(source, token);
             token.ThrowIfCancellationRequested(); latest = ReadAccounts();
-            if (!StillCurrent(sourceId) || !SameCandidates(ordered, latest, sourceId) || !UsableSource(sourceUsage, quotaRecovery))
+            if (!StillCurrent(sourceId) || !SameCandidates(ordered, latest, sourceId) || !UsableSource(sourceId, sourceUsage, quotaRecovery))
                 throw ChangedContinuationPrecondition();
             Account candidate = Find(latest, candidateId);
             if (!ValidAccount(candidate)) throw ChangedContinuationPrecondition();
             var candidateUsage = sourceId == candidateId ? sourceUsage : await QueryAsync(candidate, token);
             token.ThrowIfCancellationRequested();
             if (!StillCurrent(sourceId) || !SameCandidates(ordered, ReadAccounts(), sourceId) ||
-                !UsableSource(sourceUsage, quotaRecovery) || Availability(candidateUsage) != UsageAvailability.Available)
+                !UsableSource(sourceId, sourceUsage, quotaRecovery) || Paused(candidateId) || Availability(candidateUsage) != UsageAvailability.Available)
                 throw ChangedContinuationPrecondition();
         }
         private static UserError ChangedContinuationPrecondition()
@@ -363,8 +364,9 @@ namespace CodexAccountSwitcher
 
         private UsageAvailability Availability(AccountUsage usage)
         { return usage == null ? UsageAvailability.Unknown : usage.GetAvailability(Now(), MaxUsageAge); }
-        private bool UsableSource(AccountUsage usage, bool quotaRecovery)
-        { return quotaRecovery ? Availability(usage) != UsageAvailability.Unknown : Availability(usage) == UsageAvailability.Exhausted; }
+        private bool Paused(string id) { return host.BudgetPaused != null && host.BudgetPaused(id); }
+        private bool UsableSource(string id, AccountUsage usage, bool quotaRecovery)
+        { return Paused(id) || (quotaRecovery ? Availability(usage) != UsageAvailability.Unknown : Availability(usage) == UsageAvailability.Exhausted); }
         private string QuotaWaitSource() { return host.ReadQuotaWaitSource == null ? null : host.ReadQuotaWaitSource(); }
         private DateTimeOffset Now() { return host.UtcNow == null ? DateTimeOffset.UtcNow : host.UtcNow(); }
         private Account ReadCurrent()

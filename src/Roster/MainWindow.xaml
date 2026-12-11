@@ -107,7 +107,7 @@
           <TextBlock Text="只在這台電腦保存" Foreground="{x:Static roster:RosterTheme.Primary}" FontWeight="SemiBold" Margin="0,0,0,8"/>
           <TextBlock Text="使用 Windows 使用者加密，&#10;不需要提供密碼給本工具。" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="12" LineHeight="22" TextWrapping="Wrap"/>
           <Border Height="1" Background="{x:Static roster:RosterTheme.Gold}" Margin="0,21,0,16"/>
-          <TextBlock Text="v1.6.38" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="11"/>
+          <TextBlock Text="v1.6.39" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="11"/>
         </StackPanel>
       </Grid>
     </Border>
@@ -244,7 +244,11 @@
         <Button x:Name="QuotaRefresh" DockPanel.Dock="Right" Content="更新全部額度" Background="{x:Static roster:RosterTheme.Primary}" Foreground="White" BorderThickness="0" VerticalAlignment="Center"/>
         <TextBlock Text="額度總覽" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </DockPanel>
-      <TextBlock x:Name="QuotaStatus" Grid.Row="1" Margin="0,10,0,22" Foreground="{x:Static roster:RosterTheme.Muted}" TextWrapping="Wrap"/>
+      <StackPanel Grid.Row="1" Margin="0,10,0,18">
+        <TextBlock x:Name="QuotaStatus" Foreground="{x:Static roster:RosterTheme.Muted}" TextWrapping="Wrap"/>
+        <TextBlock x:Name="BudgetStatus" Margin="0,10,0,0" Foreground="{x:Static roster:RosterTheme.Muted}" TextWrapping="Wrap"/>
+        <Button x:Name="BudgetAllow" Content="今天允許使用副帳號" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="Collapsed"/>
+      </StackPanel>
       <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
         <ItemsControl x:Name="QuotaCards" Margin="0,0,8,0">
           <ItemsControl.ItemTemplate><DataTemplate>

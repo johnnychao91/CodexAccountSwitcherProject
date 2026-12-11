@@ -37,7 +37,26 @@ class RoleTests(unittest.IsolatedAsyncioTestCase):
             self.catalog["models"][key] = None
             self.catalog["modes"][key] = ("read_only",)
         self.enterContext(patch.object(routing, "snapshot", AsyncMock(return_value=self.catalog)))
+        self.real_status = routing.budget_status
+        self.enterContext(patch.object(routing, "budget_status", AsyncMock(return_value={"Accounts": []})))
         self.enterContext(patch.object(routing, "_codex_image", AsyncMock(return_value=True)))
+
+    async def test_budget_poll_and_wake_use_different_entrypoints(self):
+        from ai_bridge import budget, codex_quota
+        real_status = self.enterContext(patch.object(routing, "primary_quota", AsyncMock(return_value={})))
+        self.enterContext(patch.object(codex_quota, "codex_quota_with_sample", AsyncMock(return_value=([], None))))
+        # Exercise the real status function even though other routing tests mock it.
+        with patch.object(budget, "wake", wraps=budget.wake) as wake:
+            polled = await self.real_status()
+            wake.assert_not_called()
+            opened = await self.real_status(wake=True, rested=True)
+            wake.assert_called_once_with(rested=True)
+        self.assertTrue(all(row["Day"] == opened["Day"] for row in opened["Accounts"]))
+        self.assertGreaterEqual(opened["Day"], polled["Day"])
+        self.assertEqual(real_status.await_count, 2)
+
+    async def test_new_install_prefers_secondary_without_saved_rules(self):
+        self.assertEqual((await routing.resolve("gpt"))["agent_id"], "codex-secondary")
 
     async def test_existing_profiles_reverse_and_quota_travels_with_account(self):
         before = (self.other / "auth.json").read_bytes()
@@ -72,6 +91,35 @@ class RoleTests(unittest.IsolatedAsyncioTestCase):
             await routing.resolve("gpt")
         self.assertTrue((await routing.page())["Error"])
         self.assertEqual(routing.read_settings(), self.settings)
+
+    async def test_daily_reserve_routes_to_physical_primary_and_only_roster_override_reopens(self):
+        from datetime import datetime, timedelta, timezone
+        reset = (datetime.now(timezone.utc) + timedelta(days=2) - timedelta(seconds=1)).isoformat()
+        self.catalog["samples"] = {k: {"has_five_hour": False, "remaining": 12, "reset_at": reset, "account_id": account}
+                                   for k, account in (("primary", self.a), ("codex-secondary", self.b))}
+        secondary = "codex-secondary:gpt"
+        settings = {"Image": "codex-secondary:image", "Rules": [
+            {"Enabled": True, "Source": secondary, "Window": "weekly", "Operator": ">",
+             "Percent": 0, "Target": secondary}]}
+        await routing.page(json.dumps(settings))
+        self.assertEqual((await routing.resolve("gpt"))["action"], "primary")
+        with self.assertRaisesRegex(ValueError, "暫停"):
+            await routing.resolve("gpt", secondary)
+        agent = profile_manager.load_agents()["codex-secondary"]
+        with self.assertRaisesRegex(ValueError, "暫停"):
+            await routing.check_worker_budget(agent, refresh=False)
+        ids = {"primary": self.a, "codex-secondary": self.b}
+        rows = routing.account_states(ids, {k: k for k in ids}, {})
+        self.assertTrue(rows[0]["Warn"])
+        self.assertTrue(rows[1]["Paused"])
+        with patch.object(routing, "budget_status", AsyncMock(return_value={"Accounts": rows})):
+            self.assertEqual((await routing.resolve("image"))["action"], "primary_image_tool")
+        request = {"Account": self.b, "Day": rows[1]["Day"]}
+        self.assertTrue(routing.budget_action("budget-ack", request)["Ok"])
+        self.assertEqual((await routing.resolve("gpt"))["action"], "primary")
+        self.assertTrue(routing.budget_action("budget-allow", request)["Ok"])
+        self.assertEqual((await routing.resolve("gpt"))["agent_id"], "codex-secondary")
+        self.assertFalse(routing.budget_action("budget-allow", {**request, "Account": self.a})["Ok"])
 
     async def test_replaced_login_cannot_run_queued_work(self):
         m = task_manager.Manager()

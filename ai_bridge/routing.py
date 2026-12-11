@@ -5,7 +5,7 @@ import operator
 import os
 import tempfile
 
-from . import roles
+from . import budget, roles
 from .catalog import _codex_image, discover
 from .profile_manager import REPO, config_root, load_agents
 
@@ -40,7 +40,13 @@ def read_settings():
         with path.open("rb") as file:
             return json.loads(file.read(65537))
     except FileNotFoundError:
-        return {"Image": "primary:image", "Rules": []}
+        agents = load_agents()
+        secondary = agents.get("codex-secondary")
+        rules = []
+        if secondary and secondary.enabled and secondary.provider == "codex":
+            rules.append({"Enabled": True, "Source": "codex-secondary:gpt", "Window": "minimum",
+                          "Operator": ">", "Percent": 0, "Target": "codex-secondary:gpt"})
+        return {"Image": "primary:image", "Rules": rules}
 
 
 def save(settings):
@@ -75,6 +81,8 @@ def choose(settings, catalog, mode="read_only", task_fit="general"):
         if not OPS[rule["Operator"]](value, rule["Percent"]):
             continue
         key = rule["Target"]
+        if key in catalog.get("paused", ()):
+            return PRIMARY, "副帳號已到今日保留額度，改用主 Codex"
         target = targets[key]
         if (not target["Available"] or mode not in catalog["modes"].get(key, ())
                 or (remaining(catalog["quotas"].get(key, {})) or 0) <= 0):
@@ -86,12 +94,12 @@ def choose(settings, catalog, mode="read_only", task_fit="general"):
 
 async def primary_quota():
     # Roster reads the signed-in account in its existing ephemeral UsageSession.
-    exe = REPO / "release" / "v1.6.38" / "CodexRoster.exe"
+    exe = REPO / "release" / "v1.6.39" / "CodexRoster.exe"
     if os.name != "nt" or not exe.is_file():
         return {}
     try:
         proc = await asyncio.create_subprocess_exec(
-            str(exe), "--primary-quota", cwd=exe.parent, stdin=asyncio.subprocess.DEVNULL,
+            str(exe), "--primary-budget-quota", cwd=exe.parent, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), 34)
@@ -99,9 +107,9 @@ async def primary_quota():
             if proc.returncode is None:
                 proc.kill()
                 await proc.wait()
-        windows = json.loads(out) if proc.returncode == 0 else {}
-        if isinstance(windows, dict) and windows.keys() <= {"weekly", "five_hour"}:
-            return windows
+        payload = json.loads(out) if proc.returncode == 0 else {}
+        if isinstance(payload, dict) and isinstance(payload.get("windows"), dict):
+            return payload
     except (ValueError, TimeoutError, OSError):
         pass
     return {}
@@ -110,10 +118,12 @@ async def primary_quota():
 async def snapshot(agents):
     if "primary" in agents:
         raise ValueError("請將 Bridge 的 primary 代理改名，避免與主控混淆。")
-    catalog, windows = await asyncio.gather(discover(agents), primary_quota())
+    catalog, primary = await asyncio.gather(discover(agents), primary_quota())
     catalog["Sources"].insert(0, {"Id": PRIMARY, "Name": "主 Codex", "Available": True,
                                   "Note": "由目前的 Codex 對話處理，不切換登入帳號。"})
-    catalog["quotas"][PRIMARY] = windows
+    catalog["quotas"][PRIMARY] = primary.get("windows", {})
+    if primary.get("sample"):
+        catalog.setdefault("samples", {})["primary"] = primary["sample"]
     catalog["modes"] = {a.id + ":gpt": a.modes if a.provider == "codex" else ("read_only",)
                         for a in agents.values()}
     for source in catalog["Sources"]:
@@ -124,6 +134,90 @@ async def snapshot(agents):
         amount = remaining(catalog["quotas"][source["Id"]])
         source["Note"] += " 最低剩餘 " + (f"{amount:g}%" if amount is not None else "未知")
     return catalog
+
+
+def account_states(ids, mapping, samples):
+    accounts = []
+    for alias, role in (("primary", "primary"), ("codex-secondary", "secondary")):
+        physical = mapping[alias]
+        ident = ids.get(physical)
+        if not ident or (role == "secondary" and ident == ids.get(mapping["primary"])):
+            continue
+        sample = samples.get(physical) or {}
+        if sample.get("account_id") == ident:
+            row = budget.observe(ident, role, sample.get("has_five_hour"), sample["remaining"], sample["reset_at"])
+        else:
+            row = budget.state(ident, role)
+        accounts.append(row)
+    return accounts
+
+
+def assigned_catalog(catalog, ids, mapping):
+    result = roles.assign(catalog, mapping)
+    rows = account_states(ids, mapping, catalog.get("samples", {}))
+    paused = next((r["Account"] for r in rows if r["Paused"]), None)
+    result["paused"] = {key + ":gpt" for key, physical in
+                        {**{k: k for k in ids}, **mapping}.items() if paused and ids.get(physical) == paused}
+    return result
+
+
+async def budget_status(*, wake=False, rested=False):
+    from .codex_quota import codex_quota_with_sample
+    if wake:
+        budget.wake(rested=rested)
+    agents = load_agents()
+    ids = roles.signed_in(agents)
+    mapping = roles.bindings(read_settings(), ids)
+
+    async def fetch(physical):
+        if physical not in ids:
+            return None
+        if physical == "primary":
+            return (await primary_quota()).get("sample")
+        return (await codex_quota_with_sample(agents[physical]))[1]
+
+    keys = list(dict.fromkeys(mapping.values()))
+    samples = dict(zip(keys, await asyncio.gather(*(fetch(k) for k in keys))))
+    current = roles.signed_in(agents)
+    bindings = roles.bindings(read_settings(), current)
+    rows = account_states(current, bindings, samples)
+    day = budget.active_day()
+    if any(row["Day"] != day for row in rows):
+        rows = account_states(current, bindings, {})
+        day = budget.active_day()
+    return {"Day": day, "Accounts": [row for row in rows if row["Day"] == day], "Error": ""}
+
+
+def budget_action(command, request):
+    ident, day = request.get("Account"), request.get("Day")
+    ids = roles.signed_in(load_agents())
+    mapped = roles.bindings(read_settings(), ids)
+    primary, secondary = ids.get(mapped["primary"]), ids.get(mapped["codex-secondary"])
+    if command == "budget-allow":
+        ok = bool(ident and ident == secondary and ident != primary and budget.allow_secondary(ident, day))
+    else:
+        ok = bool(ident and ident in (primary, secondary) and budget.acknowledge(ident, day))
+    return {"Ok": ok, "Error": "" if ok else "日期或角色已變更，請重新整理。"}
+
+
+async def check_worker_budget(agent, *, refresh):
+    if agent.provider != "codex":
+        return
+    ids = roles.signed_in(load_agents())
+    ident = ids.get(agent.id)
+    if not ident:
+        return
+    mapping = roles.bindings(read_settings(), ids)
+    if ident != ids.get(mapping["codex-secondary"]) or ident == ids.get(mapping["primary"]):
+        return
+    row = budget.state(ident, "secondary")
+    if refresh and not row["Paused"] and not row["Override"]:
+        from .codex_quota import codex_quota_with_sample
+        _, sample = await codex_quota_with_sample(agent)
+        if sample and ident == sample.get("account_id"):
+            row = budget.observe(ident, "secondary", sample.get("has_five_hour"), sample["remaining"], sample["reset_at"])
+    if row["Paused"]:
+        raise ValueError("副 Codex 今日已暫停。請使用主 Codex，或在 Roster 額度總覽手動開啟副帳號。")
 
 
 async def page(raw=None):
@@ -138,7 +232,7 @@ async def page(raw=None):
         parsed = json.loads(raw) if raw is not None else read_settings()
         if not isinstance(parsed, dict):
             raise ValueError("無效的模型設定。")
-        assigned = roles.assign(catalog, roles.bindings(parsed, ids))
+        assigned = assigned_catalog(catalog, ids, roles.bindings(parsed, ids))
         settings = validate(parsed, assigned)
         catalog = assigned
         if raw is not None:
@@ -175,7 +269,7 @@ async def resolve(kind, target=None, mode="read_only", task_fit="general"):
     if "primary" in agents:
         raise ValueError("The primary role is reserved")
     pinned = any(settings.get(field) for field in roles.ROLES.values())
-    ids = roles.signed_in(agents) if pinned else {}
+    ids = roles.signed_in(agents)
     mapping = roles.bindings(settings, ids)
     if kind == "image":
         if mode != "read_only":
@@ -185,11 +279,13 @@ async def resolve(kind, target=None, mode="read_only", task_fit="general"):
             raise ValueError("Invalid image target")
         reason = None
     else:
-        catalog = roles.assign(await snapshot(agents), mapping)
+        catalog = assigned_catalog(await snapshot(agents), ids, mapping)
         if target is None:
             key, reason = choose(validate({**settings, "Image": "primary:image"}, catalog), catalog, mode, task_fit)
         else:
             key, reason = target, "使用指定來源"
+            if key in catalog["paused"]:
+                raise ValueError("指定的副 Codex 今日已暫停，請在 Roster 手動開啟。")
             if not any(item["Id"] == key and item["Available"] for item in catalog["Sources"]):
                 raise ValueError("Requested GPT model is unavailable")
             if mode not in catalog["modes"][key]:
@@ -197,6 +293,13 @@ async def resolve(kind, target=None, mode="read_only", task_fit="general"):
 
     role = key.split(":")[0]
     actual = mapping.get(role, role)
+    if kind == "image" and ids.get(actual) and ids.get(actual) == ids.get(mapping["codex-secondary"]) and ids.get(actual) != ids.get(mapping["primary"]):
+        rows = (await budget_status())["Accounts"]
+        if any(row["Account"] == ids[actual] and row["Paused"] for row in rows):
+            if target is not None:
+                raise ValueError("指定的副 Codex 今日已暫停，請在 Roster 手動開啟。")
+            role, key, actual = "primary", "primary:image", mapping["primary"]
+            reason = "副帳號已到今日保留額度，改用主 Codex"
     result = {"target": key}
     if reason:
         result["reason"] = reason

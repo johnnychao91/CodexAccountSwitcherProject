@@ -79,6 +79,18 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(result["ImageOptions"]), 1)
             self.assertFalse(result["Sources"][0]["Available"])
 
+
+    async def test_physical_sample_is_exposed_once(self):
+        agent = Agent("secondary", "Secondary", "codex")
+        sample = {"plan": "plus", "remaining": 50, "reset_at": "2026-12-12T00:00:01+00:00", "account_id": "ID"}
+        with patch("ai_bridge.catalog.inspect_agent", AsyncMock(return_value={})), \
+             patch("ai_bridge.catalog.codex_quota", AsyncMock(return_value=([{"label": "\u6bcf\u9031", "remaining": 50}], sample))) as read, \
+             patch("ai_bridge.catalog._codex_image", AsyncMock(return_value=False)):
+            result = await discover({agent.id: agent})
+        read.assert_awaited_once()
+        self.assertEqual(result["samples"], {"secondary": sample})
+        self.assertEqual(result["quotas"]["secondary:gpt"], {"weekly": 50.0})
+
     async def test_disabled_profiles_do_not_probe(self):
         agent = Agent("off", "Off", "antigravity", enabled=False)
         with patch("ai_bridge.catalog.inspect_agent", AsyncMock()) as probe:

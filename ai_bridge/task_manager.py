@@ -172,6 +172,8 @@ class Manager:
             if (execution_mode != "read_only" or old["execution_mode"] != execution_mode or
                     old["working_directory"] != str(p) or old["identity"] != identity(agent)):
                 raise ValueError("Resume requires the original read-only workspace and unchanged agent profile")
+        from .routing import check_worker_budget
+        await check_worker_budget(agent, refresh=False)
         request = dict(agent_id=agent_id, prompt=redact(prompt), working_directory=str(p), task_name=redact(task_name),
                        execution_mode=execution_mode, session_id=session_id, timeout=timeout,
                        context_files=paths, identity=identity(agent), routed_model=routed_model,
@@ -280,6 +282,8 @@ async def execute(store, root, ident, req):
             from .roles import profile_id
             if agent.provider != "codex" or profile_id(agent.profile_directory) != req["routed_profile"]:
                 raise ValueError("The assigned Codex account changed. Check the profile in Roster.")
+        from .routing import check_worker_budget
+        await check_worker_budget(agent, refresh=True)
         argv, stdin = providers.build_command(agent, mode, req["session_id"], prompt)
         env = providers.command_env(agent, mode, agent_env(agent))
         async def cancelled():

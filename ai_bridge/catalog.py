@@ -91,12 +91,15 @@ async def _one(agent):
         sources = [disabled("gpt", " GPT")]
         if agent.provider == "antigravity":
             sources += [disabled("opus", " Claude Opus 5.5 Medium"), disabled("sonnet", " Claude Sonnet 5.5 Medium"), disabled("orchestrator", " Orchestrator (Carbon)")]
-        return sources, image, {}, {}, {}
+        return sources, image, {}, {}, {}, None
     probe, quota, model = await asyncio.gather(
         inspect_agent(agent),
-        codex_quota(agent) if agent.provider == "codex" else google_quota(agent),
+        codex_quota(agent, include_sample=True) if agent.provider == "codex" else google_quota(agent),
         _agy_model(agent) if agent.provider == "antigravity" else _codex_image(agent),
         return_exceptions=True)
+    sample = None
+    if agent.provider == "codex" and isinstance(quota, tuple) and len(quota) == 2:
+        quota, sample = quota
     if not isinstance(probe, dict):
         probe = {}
     usable = bool(agent.enabled and probe.get("available") and "read_only" in probe.get("modes", []))
@@ -122,7 +125,7 @@ async def _one(agent):
     elif model is True and probe.get("authentication") == "authenticated":
         image = {"Id": agent.id + ":image", "Name": agent.display_name + " 內建生圖",
                  "Available": usable, "Note": "使用此 Codex 設定檔的內建生圖工具。"}
-    return sources, image, models, _windows(quota, agent.provider), _windows(quota, agent.provider, "gemini") if agent.provider == "antigravity" else {}
+    return sources, image, models, _windows(quota, agent.provider), _windows(quota, agent.provider, "gemini") if agent.provider == "antigravity" else {}, sample
 
 
 async def discover(agents):
@@ -130,8 +133,10 @@ async def discover(agents):
     results = await asyncio.gather(*(_one(agent) for agent in selected))
     catalog = {"ImageOptions": [{"Id": "primary:image", "Name": "Codex 內建生圖", "Available": True,
                                  "Note": "使用目前主控的生圖工具，未指定固定版本。"}],
-               "Sources": [], "models": {}, "quotas": {}}
-    for sources, image, models, quota, gemini_quota in results:
+               "Sources": [], "models": {}, "quotas": {}, "samples": {}}
+    for agent, (sources, image, models, quota, gemini_quota, sample) in zip(selected, results):
+        if sample is not None:
+            catalog["samples"][agent.id] = sample
         for source in sources:
             catalog["Sources"].append(source)
             catalog["models"][source["Id"]] = models.get(source["Id"].rsplit(":", 1)[-1])

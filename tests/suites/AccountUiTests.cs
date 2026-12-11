@@ -344,6 +344,33 @@ namespace CodexAccountSwitcher
                 row.UsageFailed("Synthetic cancellation");
                 Check(row.Usage == null && !row.IsUsageRefreshing);
             });
+            test("Daily budget alert stays inert in demo mode and recognizes only an active synthetic pause", delegate
+            {
+                var view = new MainView(true);
+                try
+                {
+                    var status = (TextBlock)view.Window.FindName("BudgetStatus");
+                    var allow = Button(view, "BudgetAllow");
+                    Check(status.Text == "預算狀態僅在實際使用時顯示。");
+                    Check(allow.Visibility == Visibility.Collapsed);
+
+                    var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var budgetAccounts = typeof(MainView).GetField("budgetAccounts", flags);
+                    string today = "2026-12-11";
+                    typeof(MainView).GetField("budgetActiveDay", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(view, today);
+                    budgetAccounts.SetValue(view, new[]
+                    {
+                        new BudgetAccount { Account = "synthetic-secondary", Role = "secondary", Day = today, Paused = true },
+                        new BudgetAccount { Account = "synthetic-override", Role = "secondary", Day = today, Paused = true, Override = true },
+                        new BudgetAccount { Account = "synthetic-yesterday", Role = "secondary", Day = "2026-12-10", Paused = true }
+                    });
+                    var isPaused = typeof(MainView).GetMethod("IsBudgetSecondaryPaused", flags);
+                    Check((bool)isPaused.Invoke(view, new object[] { "synthetic-secondary" }));
+                    Check(!(bool)isPaused.Invoke(view, new object[] { "synthetic-override" }));
+                    Check(!(bool)isPaused.Invoke(view, new object[] { "synthetic-yesterday" }));
+                }
+                finally { view.Window.Close(); }
+            });
         }
     }
 }

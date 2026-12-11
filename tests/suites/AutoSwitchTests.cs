@@ -157,6 +157,19 @@ namespace CodexAccountSwitcher
                 await Finish(f.Controller.TickAsync());
                 Check(f.Waits == 0 && f.Applies == 0 && f.Controller.Enabled, "Unknown current usage caused a switch.");
             }); });
+            test("Daily pause hands off an otherwise usable secondary and excludes paused candidates", delegate { Run(async delegate
+            {
+                var pausedSource = new Fixture();
+                pausedSource.Host.BudgetPaused = id => id == "current";
+                pausedSource.Host.QueryUsage = (account, token) => Task.FromResult(pausedSource.Usage(22));
+                await pausedSource.Start();
+                Check(pausedSource.Current.Id == "next", "Paused source did not hand off.");
+
+                var pausedTarget = new Fixture();
+                pausedTarget.Host.BudgetPaused = id => id == "next";
+                await pausedTarget.Start();
+                Check(pausedTarget.Applies == 0, "Automatic switching selected a paused target.");
+            }); });
             test("Automatic switching follows saved order and accepts a weekly-only candidate", delegate { Run(async delegate
             {
                 var f = new Fixture(); f.Accounts.Insert(1, Fixture.Profile("unavailable"));

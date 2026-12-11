@@ -19,6 +19,8 @@ namespace CodexAccountSwitcher
         public UsageWindow Weekly { get; set; }
         public DateTimeOffset FetchedAt { get; set; }
         public bool HasMalformedData { get; private set; }
+        private bool HasUnknownWindowDuration { get; set; }
+        public bool? HasFiveHourWindow { get { return FiveHour != null ? (bool?)true : HasUnknownWindowDuration ? null : (bool?)false; } }
 
         public UsageAvailability GetAvailability(DateTimeOffset now, TimeSpan maxAge)
         {
@@ -81,8 +83,8 @@ namespace CodexAccountSwitcher
                 if (limits != null) usage.HasMalformedData = true;
                 return usage;
             }
-            usage.ReadWindow(usage.ReadMap(limits, "primary"));
-            usage.ReadWindow(usage.ReadMap(limits, "secondary"));
+            usage.ReadWindowSlot(limits, "primary");
+            usage.ReadWindowSlot(limits, "secondary");
             return usage;
         }
 
@@ -94,11 +96,22 @@ namespace CodexAccountSwitcher
             return limitId is string && ((string)limitId == "" || (string)limitId == "codex");
         }
 
+        private void ReadWindowSlot(Dictionary<string, object> limits, string key)
+        {
+            object value;
+            if (!limits.TryGetValue(key, out value) || value == null) return;
+            var source = value as Dictionary<string, object>;
+            if (source == null) { HasMalformedData = true; HasUnknownWindowDuration = true; return; }
+            ReadWindow(source);
+        }
+
         private void ReadWindow(Dictionary<string, object> source)
         {
             if (source == null) return; // An omitted window is different from an invalid supplied window.
             double duration;
-            if (!Number(source, "windowDurationMins", out duration) || (duration != 300 && duration != 10080))
+            if (!Number(source, "windowDurationMins", out duration) || duration <= 0)
+            { HasMalformedData = true; HasUnknownWindowDuration = true; return; }
+            if (duration != 300 && duration != 10080)
             { HasMalformedData = true; return; }
 
             double used;

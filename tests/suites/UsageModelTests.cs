@@ -65,6 +65,14 @@ namespace CodexAccountSwitcher
                 weekly = Fresh(AccountUsage.Parse(new Dictionary<string, object> { { "rateLimits", limits } }));
                 Check(!weekly.HasMalformedData && weekly.GetAvailability(EvaluationTime, Freshness) == UsageAvailability.Available);
             });
+            test("Five hour window presence distinguishes absent and unknown durations", delegate
+            {
+                Check(AccountUsage.Parse(Legacy(null, Window(10080, 20, null))).HasFiveHourWindow == false);
+                Check(AccountUsage.Parse(Legacy(Window(300, 20, null), Window(10080, 20, null))).HasFiveHourWindow == true);
+                Check(AccountUsage.Parse(Legacy(Window(1440, 20, null), Window(10080, 20, null))).HasFiveHourWindow == false);
+                foreach (object invalid in new object[] { "invalid", Window("300", 20, null), Window(0, 20, null) })
+                    Check(AccountUsage.Parse(Legacy(invalid, Window(10080, 20, null))).HasFiveHourWindow == null);
+            });
             test("Any valid exhausted window blocks eligibility even when the other window is unavailable", delegate
             {
                 foreach (var source in new[]
@@ -329,6 +337,54 @@ namespace CodexAccountSwitcher
                 }
                 var missing = Window(300, 25, null); missing.Remove("resetsAt");
                 Check(AccountUsage.Parse(Legacy(missing, null)).FiveHour.ResetsAt == null);
+            });
+            test("Wake detection requires actual input after a four hour break", delegate
+            {
+                ulong now = 100000; uint input = (uint)now;
+                var activity = new WakeActivity(() => now, () => input);
+                now += 10 * 60 * 1000; input = (uint)now;
+                Check(!activity.Poll());
+                now += 4UL * 60 * 60 * 1000;
+                Check(!activity.Poll() && !activity.Poll());
+                input = (uint)now;
+                Check(activity.Poll() && !activity.Poll());
+            });
+            test("Wake detection combines lock and idle without duplicate events", delegate
+            {
+                ulong now = 200000; uint input = (uint)now;
+                var activity = new WakeActivity(() => now, () => input);
+                activity.MarkAway(); now += 1000; activity.MarkAway();
+                now += 4UL * 60 * 60 * 1000; input = (uint)now;
+                Check(!activity.Poll());
+                Check(activity.ReturnFromAway());
+                Check(!activity.Poll() && !activity.ReturnFromAway());
+                now += 10 * 60 * 1000; input = (uint)now;
+                Check(!activity.Poll());
+            });
+            test("Suspend resume waits for new input and respects locking", delegate
+            {
+                ulong now = 100000; uint input = (uint)now;
+                var activity = new WakeActivity(() => now, () => input);
+                activity.MarkSuspended(); now += 4UL * 60 * 60 * 1000;
+                activity.Resume();
+                Check(!activity.Poll() && !activity.Poll());
+                now += 1000; input = (uint)now;
+                Check(activity.Poll() && !activity.Poll());
+                activity.MarkAway(); activity.MarkSuspended(); now += 4UL * 60 * 60 * 1000;
+                activity.Resume(); now += 1000; input = (uint)now;
+                Check(!activity.Poll() && activity.ReturnFromAway() && !activity.Poll());
+            });
+            test("Wake detection handles tick wrap and ignores startup idle", delegate
+            {
+                ulong now = (ulong)UInt32.MaxValue - 1000; uint input = (uint)(now - 5UL * 60 * 60 * 1000);
+                var activity = new WakeActivity(() => now, () => input);
+                Check(!activity.Poll());
+                now += 2000; input = (uint)now;
+                Check(!activity.Poll());
+                now += 4UL * 60 * 60 * 1000; input = (uint)now;
+                Check(activity.Poll());
+                now += 100; input = (uint)now;
+                Check(!activity.Poll());
             });
             test("Usage rejects malformed durations and malformed bucket maps", delegate
             {

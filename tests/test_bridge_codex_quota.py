@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 from pathlib import Path
 import tempfile
 
-from ai_bridge.codex_quota import _parse, codex_quota
+from ai_bridge.codex_quota import _parse, _sample, codex_quota, codex_quota_with_sample
 from ai_bridge.profile_manager import Agent
 
 
@@ -59,6 +59,53 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(rows[0]["remaining"], 80)
         self.assertEqual([m["method"] for m in proc.stdin.messages], ["initialize", "initialized", "account/rateLimits/read"])
         self.assertEqual(proc.returncode, -1)
+
+
+    def test_weekly_sample_requires_valid_codex_window(self):
+        result = {"rateLimits": {"planType": "plus", "secondary": {
+            "windowDurationMins": 10080, "usedPercent": 20, "resetsAt": 1730947201}}}
+        sample = _sample(result, "ACCOUNT")
+        self.assertEqual(sample["account_id"], "ACCOUNT")
+        self.assertFalse(sample["has_five_hour"])
+        self.assertEqual(sample["remaining"], 80)
+        self.assertIn(":01", sample["reset_at"])
+        for invalid in (None, True, float("nan"), 101):
+            result["rateLimits"]["secondary"]["usedPercent"] = invalid
+            self.assertIsNone(_sample(result, "ACCOUNT"))
+        self.assertIsNone(_sample(result, ""))
+
+    def test_five_hour_presence_is_scoped_to_codex_and_unknown_for_bad_slots(self):
+        weekly = {"windowDurationMins": 10080, "usedPercent": 20, "resetsAt": 1730947201}
+        result = {"rateLimitsByLimitId": {"codex": {"secondary": weekly},
+                  "other": {"primary": {"windowDurationMins": 300}}}}
+        self.assertIs(_sample(result, "id")["has_five_hour"], False)
+        for slot, expected in (({"windowDurationMins": 300}, True),
+                               ({"windowDurationMins": 1440}, False),
+                               ({"windowDurationMins": "300"}, None),
+                               ({}, None), ("invalid", None), (None, False)):
+            result["rateLimitsByLimitId"]["codex"]["primary"] = slot
+            self.assertIs(_sample(result, "id")["has_five_hour"], expected)
+
+    def test_changed_identity_discards_sample_but_retains_rows(self):
+        class Input:
+            def write(self, data): pass
+            async def drain(self): pass
+        class Output:
+            def __init__(self):
+                self.lines = iter([b'{"id":1,"result":{}}\n', b'{"id":2,"result":{"rateLimits":{"secondary":{"usedPercent":20,"windowDurationMins":10080,"resetsAt":1730947201}}}}\n'])
+            async def readline(self): return next(self.lines, b"")
+        class Process:
+            def __init__(self): self.stdin, self.stdout, self.returncode = Input(), Output(), None
+            def kill(self): self.returncode = -1
+            async def wait(self): return self.returncode
+        agent = Agent("a", "a", "codex", "codex", Path("profile"))
+        with tempfile.TemporaryDirectory() as tmp, patch("ai_bridge.codex_quota.agent_env", return_value={}), \
+                patch("ai_bridge.codex_quota.config_root", return_value=Path(tmp)), \
+                patch("ai_bridge.codex_quota.profile_id", side_effect=["one", "two"]), \
+                patch("ai_bridge.codex_quota.asyncio.create_subprocess_exec", new=AsyncMock(return_value=Process())):
+            rows, sample = asyncio.run(codex_quota_with_sample(agent))
+        self.assertEqual(rows[0]["remaining"], 80)
+        self.assertIsNone(sample)
 
 
 if __name__ == "__main__":

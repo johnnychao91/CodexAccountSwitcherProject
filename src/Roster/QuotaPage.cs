@@ -60,7 +60,7 @@ namespace CodexAccountSwitcher
         {
             Click("AccountsNav", delegate { SetQuotaPage(false); });
             Click("QuotaNav", delegate { ShowQuotaPage(); });
-            Click("QuotaRefresh", async delegate { await UpdateQuotaPage(true); });
+            Click("QuotaRefresh", async delegate { await Task.WhenAll(UpdateQuotaPage(true), RefreshBudget()); });
             quotaTimer.Tick += async delegate { await UpdateQuotaPage(false); };
             Window.Closed += delegate { StopQuotaPage(); };
         }

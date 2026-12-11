@@ -44,7 +44,7 @@ namespace CodexAccountSwitcher
             return value == null ? optional : value.Length <= max && (optional || !String.IsNullOrWhiteSpace(value));
         }
 
-        internal static int PrintPrimary()
+        internal static int PrintPrimary(bool includeBudget = false)
         {
             try
             {
@@ -53,11 +53,31 @@ namespace CodexAccountSwitcher
                 using (var session = new UsageSession())
                 {
                     var usage = session.ReadAsync(Installation.CliExe(), storage, account, CancellationToken.None).GetAwaiter().GetResult();
-                    if (usage.GetAvailability(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1)) == UsageAvailability.Unknown) return 1;
+                    var availability = usage.GetAvailability(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
+                    if (!includeBudget && availability == UsageAvailability.Unknown) return 1;
                     var windows = new System.Collections.Generic.Dictionary<string, double?>();
-                    if (usage.FiveHour != null) windows["five_hour"] = usage.FiveHour.RemainingPercent;
-                    if (usage.Weekly != null) windows["weekly"] = usage.Weekly.RemainingPercent;
-                    Console.WriteLine(Json.Encode(windows));
+                    if (availability != UsageAvailability.Unknown)
+                    {
+                        if (usage.FiveHour != null) windows["five_hour"] = usage.FiveHour.RemainingPercent;
+                        if (usage.Weekly != null) windows["weekly"] = usage.Weekly.RemainingPercent;
+                    }
+                    if (!includeBudget) Console.WriteLine(Json.Encode(windows));
+                    else
+                    {
+                        var current = Account.Parse(Files.ReadAuth(Path.Combine(Installation.CodexHome, "auth.json")));
+                        object sample = null;
+                        var weekly = usage.Weekly;
+                        if (current.Id == account.Id && usage.FetchedAt != default(DateTimeOffset) &&
+                            usage.FetchedAt <= DateTimeOffset.UtcNow && DateTimeOffset.UtcNow - usage.FetchedAt <= TimeSpan.FromMinutes(1) &&
+                            weekly != null && !weekly.InvalidPercentage &&
+                            weekly.RemainingPercent.HasValue && weekly.ResetsAt.HasValue && weekly.ResetsAt.Value > DateTimeOffset.UtcNow &&
+                            !Double.IsNaN(weekly.RemainingPercent.Value) && !Double.IsInfinity(weekly.RemainingPercent.Value) &&
+                            weekly.RemainingPercent.Value >= 0 && weekly.RemainingPercent.Value <= 100)
+                            sample = new { remaining = weekly.RemainingPercent.Value,
+                                reset_at = weekly.ResetsAt.Value.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture), account_id = account.Id,
+                                has_five_hour = usage.HasFiveHourWindow };
+                        Console.WriteLine(Json.Encode(new { windows, sample }));
+                    }
                     return 0;
                 }
             }
@@ -71,7 +91,7 @@ namespace CodexAccountSwitcher
 
         internal static Task<string> RoutingAsync(string command, string input, CancellationToken token)
         {
-            if (command != "routing" && command != "save-routing") throw new ArgumentException("Invalid command");
+            if (command != "routing" && command != "save-routing" && command != "budget-status" && command != "budget-wake" && command != "budget-wake-rest" && command != "budget-ack" && command != "budget-allow") throw new ArgumentException("Invalid command");
             return Task.Run(() => Read(command, input, token), token);
         }
 
