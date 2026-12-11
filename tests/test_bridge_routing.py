@@ -87,6 +87,41 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("unified diffs", submit.call_args.args[1])
             self.assertIn("Build the pages", submit.call_args.args[1])
 
+    async def test_neon_frontend_prompt_worker_and_followup(self):
+        key = "antigravity:orchestrator-neon"
+        model = "gemini-pro-orchestrator-neon"
+        self.data["Sources"].append({"Id": key, "Name": "Orchestrator (Neon)", "Available": True})
+        self.data["quotas"][key] = {"weekly": 99}
+        self.data["models"][key] = model
+        self.data["modes"][key] = ["read_only"]
+        self.settings["Rules"] = [rule(key, key, TaskFit="large_frontend"), rule(CODEX, CODEX)]
+        routing.save(self.settings)
+        info = {"available": True, "modes": ["read_only"], "authentication": "unknown", "resume": True}
+        self.enterContext(patch.object(task_manager.providers, "inspect_agent", AsyncMock(return_value=info)))
+        self.enterContext(patch.object(task_manager, "ensure_worker", AsyncMock()))
+        self.enterContext(patch.object(task_manager.providers, "validate_workspace"))
+        self.enterContext(patch.object(task_manager, "agent_env", return_value={}))
+        session = "12345678-1234-1234-1234-123456789012"
+        result = json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "ok", "conversation_id": session}})
+        run = self.enterContext(patch.object(task_manager, "run_process", AsyncMock(return_value=(result, "", 0, "completed"))))
+        self.enterContext(patch.object(task_manager.providers, "_executable", return_value=["agy"]))
+        route = await self.manager.route_task("gpt", task_fit="large_frontend", prompt="Build pages", working_directory=str(self.project))
+        self.assertEqual(route["model"], model)
+        store = self.manager.store
+        ident = route["task_id"]
+        request = json.loads(store.row(ident)["request"])
+        self.assertIn("unified diffs", request["prompt"])
+        self.assertTrue(store.claim(ident))
+        await task_manager.execute(store, self.manager.root, ident, request)
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[argv.index("--model") + 1], model)
+        overrides = json.loads(argv[argv.index("--settings") + 1])
+        self.assertEqual(overrides["orchestrator"], {"planner": "Gemini 4 Neon (XHigh)"})
+        self.assertIn("write_file(*)", overrides["permissions"]["deny"])
+        followup = await self.manager.send_message("antigravity", session, "continue")
+        self.assertEqual(json.loads(store.row(followup["task_id"])["request"])["routed_model"], model)
+        self.assertEqual((await self.manager.route_task("gpt", task_fit="large_frontend", execution_mode="workspace_write"))["target"], CODEX)
+
     async def test_save_reload_and_reject_invalid_without_overwrite(self):
         await routing.page(json.dumps(self.settings))
         self.assertEqual((await routing.page())["Settings"], self.settings)

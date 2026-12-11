@@ -52,7 +52,7 @@ class TaskIntegrationTests(unittest.IsolatedAsyncioTestCase):
         except asyncio.CancelledError:
             pass
 
-    def build(self, agent, mode, session, prompt):
+    def build(self, agent, mode, session, prompt, *, routed_model=None):
         self.commands.append((agent.id, mode, session, prompt))
         return [agent.id, mode], None
 

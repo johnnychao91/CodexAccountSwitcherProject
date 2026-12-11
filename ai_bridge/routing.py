@@ -127,7 +127,7 @@ async def snapshot(agents):
     catalog["modes"] = {a.id + ":gpt": a.modes if a.provider == "codex" else ("read_only",)
                         for a in agents.values()}
     for source in catalog["Sources"]:
-        if source["Id"].endswith((":opus", ":sonnet", ":orchestrator")):
+        if source["Id"].endswith((":opus", ":sonnet", ":orchestrator", ":orchestrator-neon")):
             catalog["modes"][source["Id"]] = ("read_only",)
     catalog["modes"][PRIMARY] = ("read_only", "workspace_write")
     for source in catalog["Sources"]:

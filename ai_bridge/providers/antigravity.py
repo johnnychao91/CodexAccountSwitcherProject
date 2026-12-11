@@ -8,6 +8,8 @@ from ._output import json_objects, text_field
 MODES = ("read_only",)
 HELP = ["--help"]
 RESUME_FLAG = "--conversation"
+NEON_ORCHESTRATOR = "gemini-pro-orchestrator-neon"
+NEON_PLANNER_NAME = "Gemini 4 Neon (XHigh)"
 _PERMISSIONS = ("write_file(*)", "command(*)", "unsandboxed(*)", "mcp(*)",
                 "read_url(*)", "execute_url(*)", "download_url(*)")
 
@@ -83,9 +85,11 @@ def validate_customizations(agent, workspace):
             break
 
 
-def command(model, mode, session, prompt):
+def command(model, mode, session, prompt, *, planner=None):
     # Explicit denies still apply on hosts without the native terminal sandbox.
     settings = {"permissions": {"deny": list(_PERMISSIONS), "allow": [], "ask": []}}
+    if planner:
+        settings["orchestrator"] = {"planner": planner}
     args = ["--mode", "plan", "--sandbox", "--disable-slash-commands", "--settings", json.dumps(settings),
             "--input-format", "stream-json", "--output-format", "stream-json"]
     if model:

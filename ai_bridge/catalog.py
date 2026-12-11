@@ -11,6 +11,13 @@ from .profile_manager import agent_env
 from .providers import command_env, inspect_agent, validate_workspace
 from .quota import google_quota
 
+AGY_TEXT_TARGETS = (
+    ("opus", " Claude Opus 5.5 Medium"),
+    ("sonnet", " Claude Sonnet 5.5 Medium"),
+    ("orchestrator", " Orchestrator (Carbon)"),
+    ("orchestrator-neon", " Orchestrator (Gemini 4 Neon Extra High)"),
+)
+
 
 async def _not_cancelled():
     return False
@@ -32,7 +39,7 @@ async def _codex_image(agent):
 
 
 async def _agy_model(agent):
-    models = {"gpt": None, "opus": None, "sonnet": None, "orchestrator": None}
+    models = {"gpt": None, "opus": None, "sonnet": None, "orchestrator": None, "orchestrator-neon": None}
     try:
         executable = Path(agent.executable) if agent.executable else None
         if not executable or not executable.is_absolute() or executable.suffix.lower() in {".cmd", ".bat", ".ps1"}:
@@ -45,9 +52,11 @@ async def _agy_model(agent):
                 [str(executable), "models"], cwd, env, None, 8, _not_cancelled, lambda _: None)
         if code != 0 or state != "completed":
             return models
+        listed = set()
         for line in stdout.splitlines():
             line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip().lstrip("│| ")
             first = re.split(r"\s+|[│|]", line, maxsplit=1)[0]
+            listed.add(first)
             if models["gpt"] is None and re.fullmatch(r"gpt-[a-z0-9][a-z0-9._-]{0,123}", first):
                 models["gpt"] = first
             for kind in ("opus", "sonnet"):
@@ -55,6 +64,8 @@ async def _agy_model(agent):
                     models[kind] = first
             if first == "gemini-pro-orchestrator":
                 models["orchestrator"] = first
+        if {"gemini-pro-orchestrator-neon", "gemini-4-neon-xhigh"} <= listed:
+            models["orchestrator-neon"] = "gemini-pro-orchestrator-neon"
     except (OSError, ValueError, TypeError):
         pass
     return models
@@ -83,14 +94,15 @@ def _windows(rows, provider, pool="claude_gpt"):
 
 
 async def _one(agent):
+    kinds = [("gpt", " GPT")]
+    if agent.provider == "antigravity":
+        kinds.extend(AGY_TEXT_TARGETS)
     if not agent.enabled or "read_only" not in agent.modes:
         def disabled(kind, name):
             return {"Id": agent.id + ":" + kind, "Name": agent.display_name + name,
                     "Available": False, "Note": "已停用或未開放唯讀工作。"}
         image = disabled("image", " Nano Banana 2") if agent.provider == "antigravity" else None
-        sources = [disabled("gpt", " GPT")]
-        if agent.provider == "antigravity":
-            sources += [disabled("opus", " Claude Opus 5.5 Medium"), disabled("sonnet", " Claude Sonnet 5.5 Medium"), disabled("orchestrator", " Orchestrator (Carbon)")]
+        sources = [disabled(kind, name) for kind, name in kinds]
         return sources, image, {}, {}, {}, None
     probe, quota, model = await asyncio.gather(
         inspect_agent(agent),
@@ -109,9 +121,6 @@ async def _one(agent):
     if probe.get("authentication") in ("required", "unauthenticated"):
         usable = False
     models = model if agent.provider == "antigravity" and isinstance(model, dict) else {}
-    kinds = [("gpt", " GPT")]
-    if agent.provider == "antigravity":
-        kinds += [("opus", " Claude Opus 5.5 Medium"), ("sonnet", " Claude Sonnet 5.5 Medium"), ("orchestrator", " Orchestrator (Carbon)")]
     sources = []
     for kind, name in kinds:
         target = usable and (agent.provider == "codex" or isinstance(models.get(kind), str))
@@ -140,7 +149,7 @@ async def discover(agents):
         for source in sources:
             catalog["Sources"].append(source)
             catalog["models"][source["Id"]] = models.get(source["Id"].rsplit(":", 1)[-1])
-            catalog["quotas"][source["Id"]] = (gemini_quota if source["Id"].endswith(":orchestrator") else quota).copy()
+            catalog["quotas"][source["Id"]] = (gemini_quota if source["Id"].endswith((":orchestrator", ":orchestrator-neon")) else quota).copy()
         if image:
             catalog["ImageOptions"].append(image)
     return catalog

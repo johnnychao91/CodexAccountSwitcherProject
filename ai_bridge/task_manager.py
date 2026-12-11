@@ -1,6 +1,5 @@
 """Local task API and scheduler. Only the elected worker claims tasks."""
 import asyncio
-from dataclasses import replace
 from collections import Counter
 from contextlib import contextmanager
 import hashlib
@@ -130,7 +129,7 @@ class Manager:
         if kind == "image":
             prompt = ("Generate the requested original image using the native image generation tool. "
                       "Return its actual artifact path or report the failure. Do not edit project files.\n\n" + prompt)
-        elif task_fit == "large_frontend" and route.get("model") == "gemini-pro-orchestrator":
+        elif task_fit == "large_frontend" and route.get("model") in ("gemini-pro-orchestrator", providers.antigravity.NEON_ORCHESTRATOR):
             prompt = ("Work in the provided read-only workspace. When implementation is requested, "
                       "return concrete changes as unified diffs or complete file contents with relative paths "
                       "for the primary Codex to review and integrate, plus relevant validation steps.\n\n" + prompt)
@@ -261,9 +260,9 @@ async def execute(store, root, ident, req):
         if req.get("routed_model"):
             model = req["routed_model"]
             if agent.provider != "antigravity" or not (model.startswith("gpt-") or model in (
-                    "claude-opus-5-5-medium", "claude-sonnet-5-5-medium", "gemini-pro-orchestrator")):
+                    "claude-opus-5-5-medium", "claude-sonnet-5-5-medium", "gemini-pro-orchestrator",
+                    providers.antigravity.NEON_ORCHESTRATOR)):
                 raise ValueError("Invalid routed Antigravity model")
-            agent = replace(agent, model=req["routed_model"])
         mode = req["execution_mode"]
         info = await providers.inspect_agent(agent)
         require_mode(agent, info, mode, req["session_id"])
@@ -284,7 +283,7 @@ async def execute(store, root, ident, req):
                 raise ValueError("The assigned Codex account changed. Check the profile in Roster.")
         from .routing import check_worker_budget
         await check_worker_budget(agent, refresh=True)
-        argv, stdin = providers.build_command(agent, mode, req["session_id"], prompt)
+        argv, stdin = providers.build_command(agent, mode, req["session_id"], prompt, routed_model=req.get("routed_model"))
         env = providers.command_env(agent, mode, agent_env(agent))
         async def cancelled():
             return bool(store.row(ident)["cancel"])
