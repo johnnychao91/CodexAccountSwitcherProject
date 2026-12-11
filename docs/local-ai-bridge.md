@@ -105,6 +105,7 @@ Providers may maintain their own logs and sessions. Read-only refers to the dele
 
 ## Troubleshooting and verification
 
+- The `Codex cannot safely use .codex/config.toml` error means the project-level configuration blocks startup. If the file contains only TokenEconomizer's optional `goals = false` setting, rename it to `.codex/config.toml.tokeneconomizer-backup`, then verify startup by dispatching a read-only task to read `pyproject.toml` in the same project.
 - If a provider is absent, configure its official executable and run `doctor` again. Never point a profile at an editor executable or at another provider to suppress a missing-tool error.
 - For a login error, sign in to that profile. For a rate limit, wait for the provider's reset. Unsupported isolation, conflicting hooks or external tools are grounds to reject a task. Do not turn off organizational policy or enable unrestricted execution.
 - If a task is interrupted, inspect its retained worktree and result before choosing whether to submit a new one. Preserve the SQLite database if you need task history.
