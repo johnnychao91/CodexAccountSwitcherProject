@@ -97,8 +97,6 @@ namespace CodexAccountSwitcher
         private static QuotaCard[] ExampleBridgeCards()
         {
             return new[] {
-                new QuotaCard { Name = "副帳號", Source = "Codex · codex-secondary", Lines = new[] {
-                    new QuotaLine { Label = "每週", Remaining = 47, Reset = "12/13 00:44" } } },
                 new QuotaCard { Name = "Antigravity", Source = "Google · antigravity", Lines = new[] {
                     new QuotaLine { Label = "Gemini · 5 小時", Remaining = 86.3, Reset = "12/11 05:45" },
                     new QuotaLine { Label = "Gemini · 每週", Remaining = 63.8, Reset = "12/18 00:45" },

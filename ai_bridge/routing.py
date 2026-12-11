@@ -85,7 +85,7 @@ def choose(settings, catalog, mode="read_only"):
 
 async def primary_quota():
     # Roster reads the signed-in account in its existing ephemeral UsageSession.
-    exe = REPO / "release" / "v1.6.36" / "CodexRoster.exe"
+    exe = REPO / "release" / "v1.6.37" / "CodexRoster.exe"
     if os.name != "nt" or not exe.is_file():
         return {}
     try:

@@ -42,7 +42,7 @@ With a fresh primary chat, ask “依 Roster 設定產生一張原創圖” or �
 
 ## Delegate a task
 
-To view quota in Codex Roster, open **額度總覽** in the sidebar. The source checkout's virtual environment runs `bridge_cli.py quota` when you open the page, refresh it, or leave it visible for another minute. The original account list still uses Roster's own usage reader. Bridge profiles are display-only and do not enter Roster's switch order. You can also run `& $python -I $bridge quota` in PowerShell.
+To view quota in Codex Roster, open **額度總覽** in the sidebar. The source checkout's virtual environment runs `bridge_cli.py quota --overview` when you open the page, refresh it, or leave it visible for another minute. The original account list still uses Roster's own usage reader. Bridge profiles are display-only and do not enter Roster's switch order. You can also run `& $python -I $bridge quota` in PowerShell.
 
 Codex uses the official app-server rate-limit request. Antigravity reports its own groups through the [usage command](https://antigravity.google/docs/cli/commands/usage/). The installed CLI returns a Gemini group and a shared Claude/GPT group. Missing reset times are shown as unavailable. These queries do not ask a model to generate a response. The image tool uses [Nano Banana 2](https://antigravity.google/docs/models/), and the returned groups do not expose a separate image counter.
 

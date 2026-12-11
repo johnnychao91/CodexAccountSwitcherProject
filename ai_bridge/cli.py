@@ -47,7 +47,7 @@ def register():
     return {"registered": name, "preserved_other_servers": sorted(after.get("mcp_servers", {}))}
 
 
-async def quota_cards():
+async def quota_cards(*, overview=False):
     from .codex_quota import codex_quota
     from .quota import google_quota
 
@@ -82,15 +82,17 @@ async def quota_cards():
             card["Note"] = "暫時無法查詢，請稍後再試。"
         return card
 
-    agents = list(load_agents().values())
+    agents = [a for a in load_agents().values()
+              if not (overview and a.provider == "codex" and a.id == "codex-secondary")]
     return await asyncio.gather(*(read(agent) for agent in agents))
 
 
 def main():
     p = argparse.ArgumentParser(prog="ai-bridge")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("init", "doctor", "agents", "serve", "worker", "register-mcp", "quota", "routing", "save-routing"):
+    for name in ("init", "doctor", "agents", "serve", "worker", "register-mcp", "routing", "save-routing"):
         sub.add_parser(name)
+    sub.add_parser("quota").add_argument("--overview", action="store_true", help="Show profiles included in the Roster quota overview")
     a = sub.add_parser("add-agent")
     a.add_argument("id")
     a.add_argument("provider", choices=["codex", "gemini", "antigravity"])
@@ -127,7 +129,7 @@ def main():
             from .routing import page
             return await page(sys.stdin.buffer.read(65537) if cmd == "save-routing" else None)
         if cmd == "quota":
-            return await quota_cards()
+            return await quota_cards(overview=args.overview)
         if cmd == "add-agent":
             return {"agent_id": add_agent(args.id, args.provider, args.executable).id}
         if cmd == "auth":

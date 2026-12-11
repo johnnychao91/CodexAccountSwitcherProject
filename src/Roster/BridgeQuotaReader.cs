@@ -66,7 +66,7 @@ namespace CodexAccountSwitcher
 
         internal static Task<QuotaCard[]> ReadAsync(CancellationToken token)
         {
-            return Task.Run(() => Parse(Read("quota", null, token)), token);
+            return Task.Run(() => Parse(Read("quota --overview", null, token)), token);
         }
 
         internal static Task<string> RoutingAsync(string command, string input, CancellationToken token)
@@ -89,7 +89,7 @@ namespace CodexAccountSwitcher
                 string python = Path.Combine(root, ".venv", "Scripts", "python.exe");
                 string bridge = Path.Combine(root, "bridge_cli.py");
                 if (!File.Exists(python) || !File.Exists(bridge))
-                    return command == "quota" ? Json.Encode(new[] { new { Name = "AI Bridge", Source = "本機", Note = "尚未安裝本機 AI Bridge，請依專案指南建立 Python 環境。", Lines = new object[0] } }) : null;
+                    return command == "quota --overview" ? Json.Encode(new[] { new { Name = "AI Bridge", Source = "本機", Note = "尚未安裝本機 AI Bridge，請依專案指南建立 Python 環境。", Lines = new object[0] } }) : null;
                 var start = new ProcessStartInfo(python, "-I \"" + bridge + "\" " + command) {
                     WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardInput = input != null, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,

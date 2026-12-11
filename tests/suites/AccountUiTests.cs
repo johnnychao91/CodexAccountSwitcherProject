@@ -28,9 +28,9 @@ namespace CodexAccountSwitcher
                     var selection = list.SelectedItem;
                     Click(view, "QuotaNav");
                     var cards = (ItemsControl)view.Window.FindName("QuotaCards");
-                    Check(cards.Items.Count == 4 && list.Items.Count == 2);
-                    Check(((QuotaCard)cards.Items[3]).Lines.Count(line => line.Label.Contains("Claude 與 GPT")) == 2);
-                    Check(((QuotaCard)cards.Items[3]).Lines.Count(line => line.Label.Contains("Gemini")) == 2);
+                    Check(cards.Items.Count == 3 && list.Items.Count == 2);
+                    Check(((QuotaCard)cards.Items[2]).Lines.Count(line => line.Label.Contains("Claude 與 GPT")) == 2);
+                    Check(((QuotaCard)cards.Items[2]).Lines.Count(line => line.Label.Contains("Gemini")) == 2);
                     Click(view, "QuotaRefresh");
                     Click(view, "AccountsNav");
                     Check(ReferenceEquals(list.SelectedItem, selection));

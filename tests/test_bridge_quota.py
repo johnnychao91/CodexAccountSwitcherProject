@@ -26,9 +26,14 @@ class GoogleQuotaTests(unittest.IsolatedAsyncioTestCase):
                  "reset": "1970-01-01T00:00:00Z", "note": ""}
                 for group in ("Gemini Models", "Claude and GPT models")
                 for period, remaining in (("Weekly", 0), ("Five Hour", 97.36))]
-        with patch("ai_bridge.cli.load_agents", return_value={agent.id: agent}), patch(
-                "ai_bridge.quota.google_quota", AsyncMock(return_value=rows)):
-            card, = await quota_cards()
+        secondary = SimpleNamespace(id="codex-secondary", display_name="Codex secondary", provider="codex", enabled=True)
+        with patch("ai_bridge.cli.load_agents", return_value={a.id: a for a in (secondary, agent)}), patch(
+                "ai_bridge.quota.google_quota", AsyncMock(return_value=rows)), patch(
+                "ai_bridge.codex_quota.codex_quota", AsyncMock(return_value=[])) as read_secondary:
+            card, = await quota_cards(overview=True)
+            read_secondary.assert_not_awaited()
+            self.assertEqual(len(await quota_cards()), 2)
+            read_secondary.assert_awaited_once_with(secondary)
         self.assertEqual(len(card["Lines"]), 4)
         self.assertEqual([r["Remaining"] for r in card["Lines"]], [97.36, 0, 97.36, 0])
         self.assertEqual(sum("Claude 與 GPT" in r["Label"] for r in card["Lines"]), 2)
