@@ -11,9 +11,14 @@ MODE = {"type": "string", "enum": ["read_only", "workspace_write"]}
 TASK = {"task_id": S}
 TOOLS = {
     "route_task": ("Use Roster for new image generation and GPT delegation. Omit target for saved preferences. "
-                   "With no prompt, preview only. With a prompt, either queue work or return a primary action "
+                   "For text tasks (kind=gpt), set task_fit=opus_preferred when the primary orchestrator judges "
+                   "Opus preferable for this task, e.g. nuanced design review or synthesis of conflicting evidence. "
+                   "Use large_frontend for substantial multi-page or cross-component frontend work. "
+                   "Delegate a read_only implementation proposal, review the returned code, then integrate and test. "
+                   "Use general for other tasks. Omit the prompt to preview. With a prompt, queue work or return an action "
                    "for the current Codex to perform. Never retry across accounts.",
                    {"kind": {"type": "string", "enum": ["image", "gpt"]}, "target": S,
+                    "task_fit": {"type": "string", "enum": ["general", "opus_preferred", "large_frontend"]},
                     "prompt": S, "working_directory": S, "task_name": S, "execution_mode": MODE,
                     "context_files": {"type": "array", "items": S}, "timeout": {"type": "integer"}}, ["kind"]),
     "list_agents": ("Inspect installed agent capabilities, authentication and active counts.", {}, []),
@@ -70,7 +75,9 @@ async def serve():
                 result = {"protocolVersion": version if version in VERSIONS else VERSIONS[0],
                           "serverInfo": {"name": "local-ai-bridge", "version": "0.1.0"}, "capabilities": {"tools": {}},
                           "instructions": "For new image requests and unassigned GPT delegations use route_task. "
-                          "Respect explicit user choices. For primary_image_tool use the native image tool. "
+                          "Use task_fit=large_frontend for large frontend projects. Select opus_preferred for "
+                            "other tasks where Opus is preferable. For delegate results review and integrate returned changes. "
+                            "Respect explicit user choices. For primary_image_tool use the native image tool. "
                           "For primary handle locally. For delegate collect the returned task ID. "
                           "Do not reroute follow-ups or retry failed work on another account."}
             elif method == "ping":

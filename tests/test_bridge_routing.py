@@ -53,6 +53,40 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
         self.data["quotas"][CODEX].clear()
         self.assertEqual(pick(), routing.PRIMARY)
 
+    async def test_opus_fit_prefers_exact_model_and_otherwise_uses_secondary(self):
+        opus = "antigravity:opus"
+        self.data["Sources"].append({"Id": opus, "Name": "Opus", "Available": True})
+        self.data["quotas"][opus] = {"five_hour": 85, "weekly": 95}
+        self.data["models"][opus] = "claude-opus-5-5-medium"
+        self.data["modes"][opus] = ["read_only"]
+        self.settings["Rules"] = [rule(opus, opus, TaskFit="opus_preferred"), rule(CODEX, CODEX)]
+        await routing.page(json.dumps(self.settings))
+        async def preview(**args):
+            return await call(self.manager, "route_task", {"kind": "gpt", **args})
+        self.assertEqual((await preview())["agent_id"], "codex-secondary")
+        self.assertEqual((await preview(task_fit="opus_preferred"))["model"], "claude-opus-5-5-medium")
+        self.assertEqual((await preview(task_fit="opus_preferred", execution_mode="workspace_write"))["agent_id"], "codex-secondary")
+        self.data["quotas"][opus]["weekly"] = 0
+        self.assertEqual((await preview(task_fit="opus_preferred"))["agent_id"], "codex-secondary")
+        self.assertTrue((await routing.page(json.dumps({**self.settings, "Rules": [rule(TaskFit="other")]})))["Error"])
+
+    async def test_frontend_rules_preserve_coding_brief_and_match_only_frontend(self):
+        key = "antigravity:orchestrator"
+        self.data["Sources"].append({"Id": key, "Name": "Orchestrator (Carbon)", "Available": True})
+        self.data["quotas"][key] = {"weekly": 99}
+        self.data["models"][key] = "gemini-pro-orchestrator"
+        self.data["modes"][key] = ["read_only"]
+        self.settings["Rules"] = [rule(key, key, TaskFit="large_frontend"), rule(CODEX, CODEX)]
+        saved = await routing.page(json.dumps(self.settings))
+        self.assertIn("大型網頁前端", saved["Decision"])
+        self.assertEqual((await self.manager.route_task("gpt"))["target"], CODEX)
+        with patch.object(self.manager, "submit_task", AsyncMock(return_value={"task_id": "id"})) as submit:
+            d = await self.manager.route_task("gpt", task_fit="large_frontend", prompt="Build the pages",
+                                              working_directory=str(self.project))
+            self.assertEqual(d["model"], "gemini-pro-orchestrator")
+            self.assertIn("unified diffs", submit.call_args.args[1])
+            self.assertIn("Build the pages", submit.call_args.args[1])
+
     async def test_save_reload_and_reject_invalid_without_overwrite(self):
         await routing.page(json.dumps(self.settings))
         self.assertEqual((await routing.page())["Settings"], self.settings)

@@ -17,21 +17,44 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
              patch("ai_bridge.catalog.google_quota", AsyncMock(return_value=quota)), \
              patch("ai_bridge.catalog._agy_model", AsyncMock(return_value=None)):
             result = await discover(agents)
-        self.assertEqual([x["Id"] for x in result["Sources"]], ["codex:gpt", "agy:gpt"])
+        self.assertEqual([x["Id"] for x in result["Sources"]], ["codex:gpt", "agy:gpt", "agy:opus", "agy:sonnet", "agy:orchestrator"])
         self.assertTrue(result["Sources"][0]["Available"])
         self.assertFalse(result["Sources"][1]["Available"])
         self.assertEqual(result["quotas"]["agy:gpt"], {"five_hour": 97.36, "weekly": None})
+        for kind in ("opus", "sonnet"):
+            self.assertFalse(next(x for x in result["Sources"] if x["Id"] == "agy:" + kind)["Available"])
+            self.assertIsNone(result["models"]["agy:" + kind])
+            self.assertEqual(result["quotas"]["agy:" + kind], result["quotas"]["agy:gpt"])
         self.assertEqual(result["quotas"]["codex:gpt"], {"five_hour": 25.0})
+        self.assertEqual(result["quotas"]["agy:orchestrator"], {"weekly": 88.0})
+        self.assertFalse(result["Sources"][-1]["Available"])
+        self.assertIsNone(result["models"]["agy:orchestrator"])
         self.assertTrue(result["ImageOptions"][1]["Available"])
 
-    async def test_models_only_accept_exact_first_column_gpt(self):
+    async def test_models_only_accept_exact_first_column(self):
         agent = Agent("agy", "Google", "antigravity", str(Path.cwd() / "agy.exe"))
         with patch("ai_bridge.catalog.agent_env", return_value={}), patch("ai_bridge.catalog.validate_workspace"), \
-             patch("ai_bridge.catalog.run_process", AsyncMock(return_value=("claude-4 GPT\ngemini-2 gpt-fake\ngpt-5.1  GPT 5\n", "", 0, "completed"))):
-            self.assertEqual(await _agy_model(agent), "gpt-5.1")
+             patch("ai_bridge.catalog.run_process", AsyncMock(return_value=("claude-4 GPT\ngemini-2 gpt-fake\ngpt-5.1  GPT 5\nclaude-opus-5-5-low ignored\nclaude-opus-5-5-high ignored\nclaude-opus-5-5-medium Opus\nclaude-sonnet-5-5-medium Sonnet\ngemini-pro-orchestrator Carbon\ngemini-pro-orchestrator-neon Neon\n", "", 0, "completed"))) as run:
+            self.assertEqual(await _agy_model(agent), {"gpt": "gpt-5.1", "opus": "claude-opus-5-5-medium", "sonnet": "claude-sonnet-5-5-medium", "orchestrator": "gemini-pro-orchestrator"})
+            run.assert_awaited_once()
         with patch("ai_bridge.catalog.agent_env", return_value={}), patch("ai_bridge.catalog.validate_workspace"), \
-             patch("ai_bridge.catalog.run_process", AsyncMock(return_value=("claude-4 GPT\n", "", 0, "completed"))):
-            self.assertIsNone(await _agy_model(agent))
+             patch("ai_bridge.catalog.run_process", AsyncMock(return_value=("claude-4 claude-opus-5-5-medium\nclaude-sonnet-5-5-high Sonnet\nclaude-sonnet-5-5-medium-extra Sonnet\ngemini-pro-orchestrator-argon Argon\n", "", 0, "completed"))):
+            self.assertEqual(await _agy_model(agent), {"gpt": None, "opus": None, "sonnet": None, "orchestrator": None})
+
+    async def test_confirmed_models_are_available_and_share_quota(self):
+        agent = Agent("agy", "Google", "antigravity")
+        models = {"gpt": "gpt-5.1", "opus": "claude-opus-5-5-medium", "sonnet": "claude-sonnet-5-5-medium", "orchestrator": "gemini-pro-orchestrator"}
+        quota = [{"label": "Claude and GPT models · Weekly Limit Remaining", "remaining": 42}, {"label": "Gemini Models · Weekly", "remaining": 75}]
+        with patch("ai_bridge.catalog.inspect_agent", AsyncMock(return_value={"available": True, "modes": ["read_only"]})), \
+             patch("ai_bridge.catalog.google_quota", AsyncMock(return_value=quota)), \
+             patch("ai_bridge.catalog._agy_model", AsyncMock(return_value=models)):
+            result = await discover({agent.id: agent})
+        for kind, slug in models.items():
+            source = next(x for x in result["Sources"] if x["Id"] == "agy:" + kind)
+            self.assertTrue(source["Available"])
+            self.assertTrue(source["Name"] and source["Note"])
+            self.assertEqual(result["models"][source["Id"]], slug)
+            self.assertEqual(result["quotas"][source["Id"]], {"weekly": 75.0 if kind == "orchestrator" else 42.0})
 
     async def test_failures_are_localized_and_do_not_leak(self):
         agent = Agent("agy", "Google", "antigravity")

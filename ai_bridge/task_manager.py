@@ -119,9 +119,9 @@ class Manager:
         return await asyncio.gather(*(describe(a) for a in load_agents().values()))
 
     async def route_task(self, kind, target=None, prompt=None, working_directory=None, task_name=None,
-                         execution_mode="read_only", context_files=None, timeout=None):
+                         execution_mode="read_only", context_files=None, timeout=None, task_fit="general"):
         from .routing import resolve
-        route = await resolve(kind, target, execution_mode)
+        route = await resolve(kind, target, execution_mode, task_fit)
         profile = route.pop("_profile", None)
         if prompt is None or route["action"] != "delegate":
             return route
@@ -130,6 +130,10 @@ class Manager:
         if kind == "image":
             prompt = ("Generate the requested original image using the native image generation tool. "
                       "Return its actual artifact path or report the failure. Do not edit project files.\n\n" + prompt)
+        elif task_fit == "large_frontend" and route.get("model") == "gemini-pro-orchestrator":
+            prompt = ("Work in the provided read-only workspace. When implementation is requested, "
+                      "return concrete changes as unified diffs or complete file contents with relative paths "
+                      "for the primary Codex to review and integrate, plus relevant validation steps.\n\n" + prompt)
         queued = await self.submit_task(route["agent_id"], prompt, working_directory, task_name or "Roster " + kind,
                                         execution_mode, timeout=timeout, context_files=context_files,
                                         routed_model=route.get("model"), routed_profile=profile)
@@ -253,8 +257,10 @@ async def execute(store, root, ident, req):
         if req["identity"] != identity(agent):
             raise ValueError("Agent configuration changed after submission")
         if req.get("routed_model"):
-            if agent.provider != "antigravity" or not req["routed_model"].startswith("gpt-"):
-                raise ValueError("Invalid routed GPT model")
+            model = req["routed_model"]
+            if agent.provider != "antigravity" or not (model.startswith("gpt-") or model in (
+                    "claude-opus-5-5-medium", "claude-sonnet-5-5-medium", "gemini-pro-orchestrator")):
+                raise ValueError("Invalid routed Antigravity model")
             agent = replace(agent, model=req["routed_model"])
         mode = req["execution_mode"]
         info = await providers.inspect_agent(agent)

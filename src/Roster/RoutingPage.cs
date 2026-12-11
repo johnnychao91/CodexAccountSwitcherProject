@@ -23,6 +23,7 @@ namespace CodexAccountSwitcher
         public bool Enabled { get; set; }
         public string Source { get; set; }
         public string Window { get; set; }
+        public string TaskFit { get; set; }
         public string Operator { get; set; }
         public double Percent { get; set; }
         public string Target { get; set; }
@@ -80,8 +81,8 @@ namespace CodexAccountSwitcher
             panel.Children.Add(new TextBlock { Text = "圖片預設模型", FontSize = 18, FontWeight = FontWeights.SemiBold });
             panel.Children.Add(new TextBlock { Text = "未指定生圖模型時優先使用此選項。單次指定的模型優先。", Foreground = RosterTheme.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 8) });
             routingImage = new ComboBox { MinHeight = 34, Margin = new Thickness(0, 0, 0, 22) }; panel.Children.Add(routingImage);
-            panel.Children.Add(new TextBlock { Text = "GPT 額度規則", FontSize = 18, FontWeight = FontWeights.SemiBold });
-            panel.Children.Add(new TextBlock { Text = "新 GPT 工作依序採用第一條符合且可用的規則。無符合項目時由主 Codex 處理，不會切換登入帳號。", Foreground = RosterTheme.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 12) });
+            panel.Children.Add(new TextBlock { Text = "文字任務分派規則", FontSize = 18, FontWeight = FontWeights.SemiBold });
+            panel.Children.Add(new TextBlock { Text = "主 Codex 判斷任務類型，再依序套用符合條件的額度規則。無符合項目時由主 Codex 處理，不會切換登入帳號。", Foreground = RosterTheme.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 12) });
             routingNotes = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = RosterTheme.Muted, Margin = new Thickness(0, 0, 0, 12) };
             panel.Children.Add(routingNotes);
             routingRows = new StackPanel(); panel.Children.Add(routingRows);
@@ -236,6 +237,8 @@ namespace CodexAccountSwitcher
                 }
                 var condition = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) }; body.Children.Add(condition);
                 condition.Children.Add(new TextBlock { Text = "如果", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+                condition.Children.Add(RoutingChoice(Choices("any", "所有任務", "opus_preferred", "較適合 Opus 的任務", "large_frontend", "大型網頁前端"),
+                    rule.TaskFit ?? "any", v => rule.TaskFit = v));
                 condition.Children.Add(RoutingChoice(routingData.Sources, rule.Source, v => rule.Source = v));
                 condition.Children.Add(RoutingChoice(Choices("minimum", "最低剩餘", "five_hour", "5 小時", "weekly", "每週"), rule.Window, v => rule.Window = v));
                 condition.Children.Add(RoutingChoice(Choices(">", ">", ">=", ">=", "<", "<", "<=", "<=", "=", "="), rule.Operator, v => rule.Operator = v));

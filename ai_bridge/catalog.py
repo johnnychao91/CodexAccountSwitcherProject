@@ -32,10 +32,11 @@ async def _codex_image(agent):
 
 
 async def _agy_model(agent):
+    models = {"gpt": None, "opus": None, "sonnet": None, "orchestrator": None}
     try:
         executable = Path(agent.executable) if agent.executable else None
         if not executable or not executable.is_absolute() or executable.suffix.lower() in {".cmd", ".bat", ".ps1"}:
-            return None
+            return models
         env = command_env(agent, "read_only", agent_env(agent))
         with tempfile.TemporaryDirectory(prefix="ai-bridge-models-") as directory:
             cwd = Path(directory)
@@ -43,18 +44,23 @@ async def _agy_model(agent):
             stdout, _, code, state = await run_process(
                 [str(executable), "models"], cwd, env, None, 8, _not_cancelled, lambda _: None)
         if code != 0 or state != "completed":
-            return None
+            return models
         for line in stdout.splitlines():
             line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip().lstrip("│| ")
             first = re.split(r"\s+|[│|]", line, maxsplit=1)[0]
-            if re.fullmatch(r"gpt-[a-z0-9][a-z0-9._-]{0,123}", first):
-                return first
+            if models["gpt"] is None and re.fullmatch(r"gpt-[a-z0-9][a-z0-9._-]{0,123}", first):
+                models["gpt"] = first
+            for kind in ("opus", "sonnet"):
+                if first == f"claude-{kind}-5-5-medium":
+                    models[kind] = first
+            if first == "gemini-pro-orchestrator":
+                models["orchestrator"] = first
     except (OSError, ValueError, TypeError):
         pass
-    return None
+    return models
 
 
-def _windows(rows, provider):
+def _windows(rows, provider, pool="claude_gpt"):
     windows = {}
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict):
@@ -63,7 +69,8 @@ def _windows(rows, provider):
         if not isinstance(label, str):
             continue
         if provider == "antigravity":
-            if not re.search(r"claude\s+(?:and|&)\s+gpt\s+models", label, re.I):
+            pattern = r"gemini\s+models" if pool == "gemini" else r"claude\s+(?:and|&)\s+gpt\s+models"
+            if not re.search(pattern, label, re.I):
                 continue
             period = label.split("·", 1)[-1].lower()
             key = "five_hour" if re.search(r"five[ -]hour|5[ -]hour", period) else "weekly" if "weekly" in period else None
@@ -81,7 +88,10 @@ async def _one(agent):
             return {"Id": agent.id + ":" + kind, "Name": agent.display_name + name,
                     "Available": False, "Note": "已停用或未開放唯讀工作。"}
         image = disabled("image", " Nano Banana 2") if agent.provider == "antigravity" else None
-        return disabled("gpt", " GPT"), image, None, {}
+        sources = [disabled("gpt", " GPT")]
+        if agent.provider == "antigravity":
+            sources += [disabled("opus", " Claude Opus 5.5 Medium"), disabled("sonnet", " Claude Sonnet 5.5 Medium"), disabled("orchestrator", " Orchestrator (Carbon)")]
+        return sources, image, {}, {}, {}
     probe, quota, model = await asyncio.gather(
         inspect_agent(agent),
         codex_quota(agent) if agent.provider == "codex" else google_quota(agent),
@@ -95,14 +105,16 @@ async def _one(agent):
         usable = False
     if probe.get("authentication") in ("required", "unauthenticated"):
         usable = False
-    target = usable and (agent.provider == "codex" or isinstance(model, str))
-    if not usable:
-        note = "此代理程式目前無法安全使用，請檢查安裝、登入及設定。"
-    elif agent.provider == "antigravity" and not isinstance(model, str):
-        note = "目前無法從官方模型清單確認 GPT 模型；仍可查看共用額度。"
-    else:
-        note = "可供橋接使用。"
-    source = {"Id": agent.id + ":gpt", "Name": agent.display_name + " GPT", "Available": target, "Note": note}
+    models = model if agent.provider == "antigravity" and isinstance(model, dict) else {}
+    kinds = [("gpt", " GPT")]
+    if agent.provider == "antigravity":
+        kinds += [("opus", " Claude Opus 5.5 Medium"), ("sonnet", " Claude Sonnet 5.5 Medium"), ("orchestrator", " Orchestrator (Carbon)")]
+    sources = []
+    for kind, name in kinds:
+        target = usable and (agent.provider == "codex" or isinstance(models.get(kind), str))
+        note = ("此代理程式目前無法安全使用，請檢查安裝、登入及設定。" if not usable else
+                "目前無法從官方模型清單確認此模型；仍可查看共用額度。" if not target else "可供橋接使用。")
+        sources.append({"Id": agent.id + ":" + kind, "Name": agent.display_name + name, "Available": target, "Note": note})
     image = None
     if agent.provider == "antigravity":
         image = {"Id": agent.id + ":image", "Name": agent.display_name + " Nano Banana 2", "Available": usable,
@@ -110,7 +122,7 @@ async def _one(agent):
     elif model is True and probe.get("authentication") == "authenticated":
         image = {"Id": agent.id + ":image", "Name": agent.display_name + " 內建生圖",
                  "Available": usable, "Note": "使用此 Codex 設定檔的內建生圖工具。"}
-    return source, image, model if isinstance(model, str) else None, _windows(quota, agent.provider)
+    return sources, image, models, _windows(quota, agent.provider), _windows(quota, agent.provider, "gemini") if agent.provider == "antigravity" else {}
 
 
 async def discover(agents):
@@ -119,10 +131,11 @@ async def discover(agents):
     catalog = {"ImageOptions": [{"Id": "primary:image", "Name": "Codex 內建生圖", "Available": True,
                                  "Note": "使用目前主控的生圖工具，未指定固定版本。"}],
                "Sources": [], "models": {}, "quotas": {}}
-    for source, image, model, quota in results:
-        catalog["Sources"].append(source)
-        catalog["models"][source["Id"]] = model
-        catalog["quotas"][source["Id"]] = quota
+    for sources, image, models, quota, gemini_quota in results:
+        for source in sources:
+            catalog["Sources"].append(source)
+            catalog["models"][source["Id"]] = models.get(source["Id"].rsplit(":", 1)[-1])
+            catalog["quotas"][source["Id"]] = (gemini_quota if source["Id"].endswith(":orchestrator") else quota).copy()
         if image:
             catalog["ImageOptions"].append(image)
     return catalog

@@ -23,7 +23,8 @@ def validate(settings, catalog):
         raise ValueError("請確認生圖選項和規則數量（最多 32 條）。")
     for i, rule in enumerate(settings["Rules"], 1):
         if (not isinstance(rule, dict)
-                or set(rule) != {"Enabled", "Source", "Window", "Operator", "Percent", "Target"}
+                or set(rule) - {"TaskFit"} != {"Enabled", "Source", "Window", "Operator", "Percent", "Target"}
+                or rule.get("TaskFit") not in (None, "any", "opus_preferred", "large_frontend")
                 or type(rule["Enabled"]) is not bool
                 or any(not isinstance(rule[k], str) for k in ("Source", "Target", "Window", "Operator"))
                 or rule["Source"] not in sources or rule["Target"] not in sources
@@ -61,11 +62,11 @@ def remaining(windows, period="minimum"):
     return min(values)
 
 
-def choose(settings, catalog, mode="read_only"):
+def choose(settings, catalog, mode="read_only", task_fit="general"):
     targets = {item["Id"]: item for item in catalog["Sources"]}
     skipped = []
     for number, rule in enumerate(settings["Rules"], 1):
-        if not rule["Enabled"]:
+        if not rule["Enabled"] or rule.get("TaskFit") not in (None, "any", task_fit):
             continue
         value = remaining(catalog["quotas"].get(rule["Source"], {}), rule["Window"])
         if value is None:
@@ -85,7 +86,7 @@ def choose(settings, catalog, mode="read_only"):
 
 async def primary_quota():
     # Roster reads the signed-in account in its existing ephemeral UsageSession.
-    exe = REPO / "release" / "v1.6.37" / "CodexRoster.exe"
+    exe = REPO / "release" / "v1.6.38" / "CodexRoster.exe"
     if os.name != "nt" or not exe.is_file():
         return {}
     try:
@@ -115,6 +116,9 @@ async def snapshot(agents):
     catalog["quotas"][PRIMARY] = windows
     catalog["modes"] = {a.id + ":gpt": a.modes if a.provider == "codex" else ("read_only",)
                         for a in agents.values()}
+    for source in catalog["Sources"]:
+        if source["Id"].endswith((":opus", ":sonnet", ":orchestrator")):
+            catalog["modes"][source["Id"]] = ("read_only",)
     catalog["modes"][PRIMARY] = ("read_only", "workspace_write")
     for source in catalog["Sources"]:
         amount = remaining(catalog["quotas"][source["Id"]])
@@ -148,10 +152,20 @@ async def page(raw=None):
             except (ValueError, KeyError):
                 pass
     output.update({key: catalog[key] for key in ("ImageOptions", "Sources")})
-    return {**output, "Settings": settings, "Decision": choose(settings, catalog)[1], "Error": error}
+    decision = choose(settings, catalog)[1]
+    fits = {rule.get("TaskFit") for rule in settings["Rules"] if rule["Enabled"]}
+    if fits.intersection({"large_frontend", "opus_preferred"}):
+        previews = ["一般任務　" + decision]
+        for fit, name in (("large_frontend", "大型網頁前端"), ("opus_preferred", "較適合 Opus 的任務")):
+            if fit in fits:
+                previews.append(name + "　" + choose(settings, catalog, task_fit=fit)[1])
+        decision = "\n".join(previews)
+    return {**output, "Settings": settings, "Decision": decision, "Error": error}
 
 
-async def resolve(kind, target=None, mode="read_only"):
+async def resolve(kind, target=None, mode="read_only", task_fit="general"):
+    if task_fit not in ("general", "opus_preferred", "large_frontend") or (kind == "image" and task_fit != "general"):
+        raise ValueError("Invalid task fit")
     if kind not in ("image", "gpt") or mode not in ("read_only", "workspace_write"):
         raise ValueError("Invalid routing request")
     agents = load_agents()
@@ -173,7 +187,7 @@ async def resolve(kind, target=None, mode="read_only"):
     else:
         catalog = roles.assign(await snapshot(agents), mapping)
         if target is None:
-            key, reason = choose(validate({**settings, "Image": "primary:image"}, catalog), catalog, mode)
+            key, reason = choose(validate({**settings, "Image": "primary:image"}, catalog), catalog, mode, task_fit)
         else:
             key, reason = target, "使用指定來源"
             if not any(item["Id"] == key and item["Available"] for item in catalog["Sources"]):
