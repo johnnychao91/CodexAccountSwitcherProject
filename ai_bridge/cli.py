@@ -15,30 +15,43 @@ from .task_manager import Manager, ensure_worker, worker
 
 async def quota_cards(*, overview=False):
     from .codex_quota import codex_quota
-    from .quota import google_quota
+    from .quota import google_quota, quota_token
     from .roles import profile_id
 
     async def read(agent):
         name = {"codex": "Codex", "antigravity": "Google", "gemini": "Gemini CLI", "claude": "Claude Code"}[agent.provider]
         card = {"Name": agent.display_name, "Source": name + " · " + agent.id, "Note": "", "Lines": []}
+        if overview:
+            card.update(Agent=agent.id, Provider=agent.provider, Disabled=not agent.enabled,
+                        Profile=quota_token(getattr(agent, "profile_directory", None) or "default"),
+                        CanLogin=bool(agent.enabled and getattr(agent, "executable", None)
+                                      and agent.provider in ("claude", "antigravity")))
         if not agent.enabled:
             return {**card, "Note": "此代理已停用"}
         try:
             if agent.provider == "claude":
                 from .providers import inspect_agent
                 from .catalog import claude_note
-                return {**card, "Note": claude_note(await inspect_agent(agent))}
+                probe = await inspect_agent(agent)
+                if overview:
+                    card.update(Uncertain=probe.get("authentication") not in ("required", "authenticated"),
+                                SignedOut=probe.get("authentication") == "required",
+                                CanLogin=bool(card["CanLogin"] and probe.get("version")))
+                return {**card, "Note": claude_note(probe)}
             codex = agent.provider == "codex"
             home = getattr(agent, "profile_directory", None)
             owner = profile_id(home) if codex and overview else "agent:" + agent.id
-            rows = await (codex_quota(agent) if agent.provider == "codex" else google_quota(agent))
+            rows = await (codex_quota(agent) if agent.provider == "codex" else google_quota(agent, overview=overview))
             if codex and overview and any(row.get("window") for row in rows) and (not owner or owner != profile_id(home)):
                 return {**card, "Note": "無法確認帳號，請重新整理。"}
+            if overview:
+                card["Identity"] = owner if codex else next((r["identity"] for r in rows if r.get("identity")), "")
+                card["SignedOut"] = any(r.get("signed_out") for r in rows)
             notes = []
             for row in rows:
                 if row["note"] and row["remaining"] is None and row["note"] not in notes:
                     notes.append(row["note"])
-                if not row["label"] or (len(rows) == 1 and row["remaining"] is None and not row["reset"]):
+                if not row["label"] or (len(rows) == 1 and row["remaining"] is None and not row["reset"] and not row.get("pool")):
                     continue
                 reset = row["reset"]
                 reported = None
@@ -54,19 +67,35 @@ async def quota_cards(*, overview=False):
                     "Claude and GPT models", "Claude 與 GPT")
                 line = {"Label": label, "Remaining": row["remaining"], "Reset": reset}
                 if overview:
-                    line.update(ReportedReset=reported, Owner=owner, Agent=agent.id,
+                    line.update(Disabled=bool(row.get("disabled")), ReportedReset=reported, Owner=owner, Agent=agent.id,
                                 Pool=row.get("pool"), Window=row.get("window"))
                 card["Lines"].append(line)
             card["Note"] = " ".join(notes)
             if agent.provider == "antigravity":
+                if overview and card["Lines"]:
+                    card["Note"] = "已取得 CLI 用量。" + card["Note"]
                 card["Lines"].sort(key=lambda item: (item["Label"].split(" · ")[0], "每週" in item["Label"]))
-        except (OSError, ValueError, RuntimeError, TimeoutError):
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError, OverflowError):
+            if overview:
+                card["Uncertain"] = True
+                if agent.provider == "claude":
+                    card["CanLogin"] = False
             card["Note"] = "暫時無法查詢，請稍後再試。"
         return card
 
-    agents = [a for a in load_agents().values()
+    configured = load_agents()
+    agents = [a for a in configured.values()
               if not (overview and a.provider == "codex" and not getattr(a, "profile_directory", None))]
-    return await asyncio.gather(*(read(agent) for agent in agents))
+    cards = await asyncio.gather(*(read(agent) for agent in agents))
+    if overview:
+        for provider, title in (("antigravity", "Antigravity"), ("claude", "Claude Code")):
+            if provider not in configured and not any(a.provider == provider for a in agents):
+                cards.append(dict(Name=title, Source="AI Bridge", Provider=provider, Agent=provider,
+                                  Note="尚未加入代理。", CanAdd=True, Lines=[]))
+        # Distinguish removed agents from an incomplete transport result.
+        for card in cards:
+            card["SnapshotSize"] = len(cards)
+    return cards
 
 
 def main():
@@ -129,7 +158,7 @@ def main():
             return {"agent_id": add_agent(args.id, args.provider, args.executable).id}
         if cmd == "auth":
             agent = load_agents()[args.agent_id]
-            if args.provider and agent.provider != args.provider:
+            if args.provider and (agent.provider != args.provider or not agent.enabled):
                 raise ValueError("The requested login provider changed")
             return authenticate(agent)
         if cmd == "worker":

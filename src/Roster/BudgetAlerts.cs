@@ -286,6 +286,8 @@ namespace CodexAccountSwitcher
 
         private void ShowQuotaCards(IEnumerable<QuotaCard> items)
         {
+            foreach (AccountRow row in List.Items)
+                if (row.Usage != null) row.UpdateLines();
             quotaCards = items.ToArray();
             foreach (var card in quotaCards)
                 foreach (var line in card.Lines)
@@ -420,7 +422,9 @@ namespace CodexAccountSwitcher
         {
             if (budgetRow)
                 return budgetAccounts.Any(a => a.Account == line.Owner && a.Day == snapshot.Day && a.Role == snapshot.Role(line.Owner));
-            if (!quotaCards.SelectMany(c => c.Lines).Any(l => l.Owner == line.Owner && l.Agent == line.Agent &&
+            var lines = quotaCards.SelectMany(c => c.Lines).Concat(
+                List.Items.Cast<AccountRow>().Where(r => r.Lines != null).SelectMany(r => r.Lines));
+            if (!lines.Any(l => l.Owner == line.Owner && l.Agent == line.Agent &&
                     l.Pool == line.Pool && l.Window == line.Window)) return false;
             if (!String.IsNullOrEmpty(line.Agent) || List.Items.Cast<AccountRow>().Any(r => !r.Account.PendingLogin && r.Account.Id == line.Owner)) return true;
             try { return Account.Parse(Files.ReadAuth(Path.Combine(home, "auth.json"))).Id == line.Owner; }
@@ -441,7 +445,7 @@ namespace CodexAccountSwitcher
             string remaining = account.Remaining.HasValue ? account.Remaining.Value.ToString("0.##") + "%" : "未知";
             panel.Children.Add(new TextBlock { Text = BudgetName(account) + "觸及門檻時剩餘 " + remaining + "，已達每日預算提醒門檻。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 15) });
             string rule = String.Format("距每週重設還有 {0} 天，門檻為 12% × {0} = {1}%。", account.Days, account.Threshold);
-            rule += account.Role == "primary" ? "主帳號可繼續使用。" : account.Override ? "今天已手動允許副帳號。" : "副帳號今日暫停，需使用時可在額度總覽開啟。";
+            rule += account.Role == "primary" ? "主帳號可繼續使用。" : account.Override ? "今天已手動允許副帳號。" : "副帳號今日暫停，需使用時可在我的帳號開啟。";
             var detail = new TextBlock { Text = rule, TextWrapping = TextWrapping.Wrap, Foreground = RosterTheme.Muted }; panel.Children.Add(detail);
             var confirm = new Button { Content = "我知道了", HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             panel.Children.Add(confirm); dialog.Content = panel;

@@ -42,14 +42,29 @@ namespace CodexAccountSwitcher
             }
         }
 
-        private static ProgressBar UsageBar(List<ProgressBar> bars, string property)
+        private static ProgressBar UsageBar(List<ProgressBar> bars, string window)
         {
             foreach (var bar in bars)
             {
-                Binding binding = BindingOperations.GetBinding(bar, ProgressBar.ValueProperty);
-                if (binding != null && binding.Path != null && binding.Path.Path == property) return bar;
+                var line = bar.DataContext as QuotaLine;
+                if (line == null || line.Window != window) continue;
+                var binding = BindingOperations.GetBindingExpression(bar, ProgressBar.ValueProperty);
+                Check(binding != null && binding.Status == BindingStatus.Active && binding.DataItem == line);
+                Check(binding.ParentBinding.Path.Path == "BarValue" && binding.ParentBinding.Mode == BindingMode.OneWay);
+                return bar;
             }
-            throw new Exception("The usage card is missing its " + property + " progress bar.");
+            throw new Exception("The usage card is missing its " + window + " progress bar.");
+        }
+
+        private static void CheckUsageBars(ListBoxItem card, double expectedFiveHour, double expectedWeekly)
+        {
+            var bars = new List<ProgressBar>();
+            FindProgressBars(card, bars);
+            Check(bars.Count == 2);
+            ProgressBar fiveHour = UsageBar(bars, "five_hour");
+            ProgressBar weekly = UsageBar(bars, "weekly");
+            Check(fiveHour.Value == expectedFiveHour && weekly.Value == expectedWeekly);
+            Check(fiveHour.Visibility == Visibility.Visible && weekly.Visibility == Visibility.Visible);
         }
 
         public static void Register(Action<string, Action> test)
@@ -193,13 +208,7 @@ namespace CodexAccountSwitcher
                     var list = (ListBox)view.Window.FindName("AccountList");
                     var card = list.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
                     Check(card != null);
-                    var bars = new List<ProgressBar>();
-                    FindProgressBars(card, bars);
-                    Check(bars.Count == 2);
-                    ProgressBar fiveHour = UsageBar(bars, "FiveHourValue");
-                    ProgressBar weekly = UsageBar(bars, "WeeklyValue");
-                    Check(fiveHour.Value == 80 && weekly.Value == 60);
-                    Check(fiveHour.Visibility == Visibility.Visible && weekly.Visibility == Visibility.Visible);
+                    CheckUsageBars(card, 80, 60);
 
                     var row = (AccountRow)list.Items[0];
                     row.SetUsage(new AccountUsage
@@ -210,8 +219,8 @@ namespace CodexAccountSwitcher
                     });
                     view.Window.Dispatcher.Invoke(DispatcherPriority.DataBind, new Action(delegate { }));
                     content.UpdateLayout();
-                    Check(fiveHour.Value == 12.5 && weekly.Value == 0);
-                    Check(fiveHour.Visibility == Visibility.Visible && weekly.Visibility == Visibility.Visible);
+                    // SetUsage replaces Lines, so inspect the newly rendered controls.
+                    CheckUsageBars(card, 12.5, 0);
                 }
                 finally { view.Window.Close(); }
             });

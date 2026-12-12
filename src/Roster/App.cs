@@ -80,6 +80,18 @@ namespace CodexAccountSwitcher
         }
         public void Notify()
         { var handler = PropertyChanged; if (handler != null) handler(this, new PropertyChangedEventArgs(null)); }
+        public QuotaLine[] Lines { get; private set; }
+        internal Action<QuotaLine> PrepareLine;
+        internal void UpdateLines()
+        {
+            Lines = Account == null ? new QuotaLine[0] : QuotaCard.FromAccount(Account, Status, Usage, UsageNote).Lines;
+            foreach (var line in Lines)
+            {
+                line.Title = Name + " · " + line.Label;
+                if (PrepareLine != null) PrepareLine(line);
+            }
+            Notify();
+        }
         public void BeginUsage()
         { IsUsageRefreshing = true; UsageNote = Usage == null ? "正在查詢…" : "正在更新…（目前顯示上次資料）"; Notify(); }
         public void SetUsage(AccountUsage usage)
@@ -87,10 +99,10 @@ namespace CodexAccountSwitcher
             Usage = usage;
             IsUsageRefreshing = false;
             UsageNote = (usage.HasMalformedData ? "額度資料異常 · " : usage.FiveHour == null && usage.Weekly == null ? "服務未提供這兩種上限 · " : usage.FiveHour == null && usage.Weekly != null ? "僅提供每週上限，依每週額度判斷 · " : "") + "更新於 " + usage.FetchedAt.ToLocalTime().ToString("HH:mm:ss");
-            Notify();
+            UpdateLines();
         }
         public void UsageFailed(string message)
-        { IsUsageRefreshing = false; Usage = null; UsageNote = message; Notify(); }
+        { IsUsageRefreshing = false; Usage = null; UsageNote = message + (Lines != null && Lines.Length > 0 ? "（上次資料，已過期）" : ""); Notify(); }
     }
 
     public sealed partial class MainView
@@ -147,7 +159,10 @@ namespace CodexAccountSwitcher
             Click("CaptionCloseButton", delegate { SystemCommands.CloseWindow(Window); });
             Window.Height = Math.Min(Window.Height, Math.Max(Window.MinHeight, SystemParameters.WorkArea.Height - 24));
             List.SelectionChanged += delegate { UpdateButtons(); };
-            Click("UsageButton", async delegate { await RunManual(async delegate { Refresh(); await RefreshUsage(); }); });
+            Click("UsageButton", async delegate {
+                await Task.WhenAll(RunManual(async delegate { Refresh(); await RefreshUsage(); }),
+                    UpdateQuotaPage(true), RefreshBudget());
+            });
             Click("SaveButton", async delegate { await RunManual(async delegate { SaveCurrent(); await RefreshUsage(); }); });
             Click("RenameButton", async delegate { await RunManual(delegate { Rename(); return Task.FromResult(0); }); });
             Click("RemoveButton", async delegate { await RunManual(delegate { Remove(); return Task.FromResult(0); }); });
@@ -206,10 +221,11 @@ namespace CodexAccountSwitcher
             desktopStartupTimer.Tick += async delegate { await TryStartDesktopAutomatically(); };
             Window.Loaded += delegate { freshnessTimer.Start(); };
             Window.Closed += delegate { freshnessTimer.Stop(); monitorTimer.Stop(); desktopStartupTimer.Stop(); desktopStartupLifetime.Cancel(); };
-            if (demo) LoadDemo();
+            if (demo) { LoadDemo(); ShowQuotaPage(); }
             else Window.Loaded += async delegate
             {
                 Guard(delegate { desktop = Installation.DesktopExe(); vault = new Vault(storage); CreateAutomatic(); runtimes.Desktop.InitializeControlPreference(); Refresh(); });
+                ShowQuotaPage();
                 await RefreshContinuationCompatibility();
                 if (continuation != null) await continuation.RecoverPendingAsync();
                 if (continuation != null && continuation.WaitingForQuotaSourceId != null &&
@@ -947,6 +963,7 @@ namespace CodexAccountSwitcher
             bool operationsReady = !OperationsBusy;
             foreach (string name in new[] { "AddButton", "SaveButton", "UsageButton", "RenameButton", "RemoveButton", "SwitchButton", "RestoreButton", "MoveUpButton", "MoveDownButton" })
                 Element<Button>(name).IsEnabled = operationsReady && (vault != null || demo);
+            Element<Button>("UsageButton").IsEnabled = operationsReady && quotaRequest == null;
             Element<Button>("SaveButton").IsEnabled &= current != null;
             foreach (string name in new[] { "RenameButton", "RemoveButton", "SwitchButton" }) Element<Button>(name).IsEnabled &= Selected != null;
             Element<Button>("SwitchButton").IsEnabled &= Selected != null && (current == null || Selected.Id != current.Id || (Selected.PendingLogin && Selected.Auth != currentRaw));
@@ -992,6 +1009,7 @@ namespace CodexAccountSwitcher
             {
                 var row = previousRows.FirstOrDefault(r => r.Account.Id == a.Id && r.Account.Auth == a.Auth) ?? new AccountRow();
                 row.Account = a;
+                row.PrepareLine = ApplyReset;
                 row.Priority = index + 1;
                 row.Status = a.PendingLogin ? "新登入，待套用" : current != null && a.Id == current.Id ? "目前帳號" : "已儲存";
                 row.Notify();
@@ -1172,7 +1190,7 @@ namespace CodexAccountSwitcher
             try
             {
                 Account target = Account.Parse(raw);
-                if (IsBudgetSecondaryPaused(target.Id)) throw new UserError("副帳號今日已暫停。可在「額度總覽」按「今天允許使用副帳號」再切換。");
+                if (IsBudgetSecondaryPaused(target.Id)) throw new UserError("副帳號今日已暫停。可在「我的帳號」按「今天允許使用副帳號」再切換。");
                 string sourceRaw = Files.ReadAuth(Path.Combine(home, "auth.json"));
                 string sourceId = sourceRaw == null ? null : Account.Parse(sourceRaw).Id;
                 Installation.CheckConfig(home, target);
@@ -1226,9 +1244,9 @@ namespace CodexAccountSwitcher
             current.Label = "個人帳號"; work.Label = "工作帳號";
             Element<TextBlock>("CurrentName").Text = current.Email;
             Element<TextBlock>("CurrentDetail").Text = "PLUS  ·  示範資料";
-            var currentRow = new AccountRow { Account = current, Priority = 1, Status = "目前帳號" };
+            var currentRow = new AccountRow { Account = current, PrepareLine = ApplyReset, Priority = 1, Status = "目前帳號" };
             currentRow.SetUsage(new AccountUsage { FiveHour = new UsageWindow { RemainingPercent = 80, ResetsAt = DateTimeOffset.UtcNow.AddHours(3) }, Weekly = new UsageWindow { RemainingPercent = 60, ResetsAt = DateTimeOffset.UtcNow.AddDays(6) }, FetchedAt = DateTimeOffset.UtcNow });
-            var workRow = new AccountRow { Account = work, Priority = 2, Status = "已儲存" };
+            var workRow = new AccountRow { Account = work, PrepareLine = ApplyReset, Priority = 2, Status = "已儲存" };
             workRow.SetUsage(new AccountUsage { Weekly = new UsageWindow { RemainingPercent = 90, ResetsAt = DateTimeOffset.UtcNow.AddDays(4) }, FetchedAt = DateTimeOffset.UtcNow });
             List.ItemsSource = new[] { currentRow, workRow };
             List.SelectedIndex = 1;

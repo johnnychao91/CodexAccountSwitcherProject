@@ -289,9 +289,8 @@ namespace CodexAccountSwitcher
         {
             StopQuotaPage();
             Element<Grid>("AccountsPage").Visibility = Visibility.Collapsed;
-            Element<Grid>("QuotaPage").Visibility = Visibility.Collapsed;
             Element<Grid>("RoutingPage").Visibility = Visibility.Visible;
-            foreach (string name in new[] { "AccountsNav", "QuotaNav", "RoutingNav" })
+            foreach (string name in new[] { "AccountsNav", "RoutingNav" })
             {
                 var b = Element<Button>(name); bool selected = name == "RoutingNav";
                 b.Background = selected ? RosterTheme.Primary : Brushes.Transparent;

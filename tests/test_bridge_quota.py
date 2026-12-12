@@ -30,7 +30,8 @@ class GoogleQuotaTests(unittest.IsolatedAsyncioTestCase):
         with patch("ai_bridge.cli.load_agents", return_value={a.id: a for a in (secondary, agent)}), patch(
                 "ai_bridge.quota.google_quota", AsyncMock(return_value=rows)), patch(
                 "ai_bridge.codex_quota.codex_quota", AsyncMock(return_value=[])) as read_secondary:
-            card, = await quota_cards(overview=True)
+            card, missing = await quota_cards(overview=True)
+            self.assertTrue(missing["CanAdd"] and missing["Provider"] == "claude")
             read_secondary.assert_not_awaited()
             self.assertEqual(len(await quota_cards()), 2)
             read_secondary.assert_awaited_once_with(secondary)
@@ -38,6 +39,26 @@ class GoogleQuotaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["Remaining"] for r in card["Lines"]], [97.36, 0, 97.36, 0])
         self.assertEqual(sum("Claude 與 GPT" in r["Label"] for r in card["Lines"]), 2)
         self.assertTrue(all(r["Reset"] == "" for r in card["Lines"]))
+
+    async def test_management_is_bound_to_provider_and_opaque_account(self):
+        from ai_bridge.quota import _parse_usage
+        agents = {key: SimpleNamespace(id=key, display_name="Same", provider=kind, enabled=True, executable="cli")
+                  for key, kind in (("my-google", "antigravity"), ("work", "claude"))}
+        rows = _parse_usage(envelope([{"name": "Weekly", "disabled": True}]), overview=True)
+        with patch("ai_bridge.cli.load_agents", return_value=agents), patch(
+                "ai_bridge.quota.google_quota", AsyncMock(return_value=rows)), patch(
+                "ai_bridge.providers.inspect_agent", AsyncMock(return_value={"authentication": "required",
+                    "version": "2", "available": True})) as inspect:
+            ag, claude = await quota_cards(overview=True)
+            self.assertTrue(ag["CanLogin"] and ag["Lines"][0]["Disabled"])
+            self.assertEqual(len(ag["Identity"]), 64)
+            self.assertNotIn("@", str(ag))
+            self.assertTrue(claude["CanLogin"] and not claude["Uncertain"] and not claude["Lines"])
+            self.assertEqual(claude["Agent"], "work")
+            agents["work"].enabled = False
+            _, disabled = await quota_cards(overview=True)
+            self.assertTrue(disabled["Disabled"] and not disabled["CanLogin"])
+            inspect.assert_awaited_once()
 
     async def test_same_display_names_distinct_agents_and_pools(self):
         from ai_bridge.quota import _parse_usage

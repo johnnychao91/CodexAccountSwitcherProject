@@ -48,7 +48,7 @@ def _quota_key(item, known):
     return known.get(name) or quota_token(name)
 
 
-def _parse_usage(raw):
+def _parse_usage(raw, *, overview=False):
     try:
         payload = json.loads(raw.lstrip("\ufeff"))
         groups = payload["command"]["data"]["groups"]
@@ -56,6 +56,8 @@ def _parse_usage(raw):
         return []
     if not isinstance(groups, list):
         return []
+    account = payload.get("account") if overview else None
+    identity = quota_token(account) if isinstance(account, str) and account.strip() else ""
     rows = []
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("buckets"), list):
@@ -78,6 +80,8 @@ def _parse_usage(raw):
             period = _quota_key(bucket, {"five hour limit remaining": "five_hour", "5-hour": "five_hour",
                                          "weekly limit remaining": "weekly", "weekly": "weekly"})
             rows.append({"pool": pool, "window": period, "label": label, "remaining": remaining, "reset": _reset(bucket.get("reset_time")), "note": note})
+            if overview:
+                rows[-1].update(identity=identity, disabled=disabled)
     return rows
 
 
@@ -89,7 +93,7 @@ async def _run(executable, args, cwd, env, timeout):
     return await run_process([str(executable), *args], cwd, env, None, timeout, _not_cancelled, lambda _: None)
 
 
-async def google_quota(agent) -> list[dict]:
+async def google_quota(agent, *, overview=False) -> list[dict]:
     if agent.provider == "gemini":
         prefix = "Gemini CLI 尚未安裝或無法執行。" if not agent.executable else "Gemini CLI 未提供非互動式額度查詢。"
         return _status(prefix + _GEMINI_MANUAL)
@@ -126,6 +130,6 @@ async def google_quota(agent) -> list[dict]:
     diagnostic = (stdout + stderr).lower()
     if code or state != "completed":
         if re.search(r"authentication.{0,15}required|not logged in|not authenticated|no credentials|sign in", diagnostic):
-            return _status("請先登入 Antigravity CLI。" + _AGY_MANUAL)
+            return [dict(_status("請先登入 Antigravity CLI。" + _AGY_MANUAL)[0], signed_out=True)]
         return _status("Antigravity CLI 未能取得額度。" + _AGY_MANUAL)
-    return _parse_usage(stdout) or _status("Antigravity CLI 未回傳可辨識的額度資料。" + _AGY_MANUAL)
+    return _parse_usage(stdout, overview=overview) or _status("Antigravity CLI 未回傳可辨識的額度資料。" + _AGY_MANUAL)

@@ -54,6 +54,36 @@ namespace CodexAccountSwitcher
 
         public static void Register(Action<string, Action> test)
         {
+            test("Bridge refresh retains only matching stale windows and status", delegate
+            {
+                Func<string, QuotaCard> ag = id => new QuotaCard { Provider = "antigravity", Agent = "agy", Identity = id,
+                    Lines = new[] { new QuotaLine { Owner = "agent:agy", Pool = "gemini", Window = "weekly", Remaining = 50 } } };
+                var old = ag("first");
+                var claude = new QuotaCard { Provider = "claude", Agent = "work", Note = "signed in", Lines = new QuotaLine[0] };
+                var partial = ag("first");
+                partial.Lines[0].Window = "five_hour";
+                partial.Lines[0].Remaining = 0;
+                var merged = QuotaCard.Merge(new[] { old, claude }, new[] { partial });
+                Check(merged.Length == 2 && merged[1].Note.Contains("signed in") && merged[1].Uncertain);
+                Check(partial.Lines.Length == 2 && partial.Lines[0].Remaining == 0 && partial.Lines[1].Stale);
+                var failure = QuotaCard.Merge(merged, BridgeQuotaReader.Parse("bad"));
+                Check(failure.Single(c => c.Agent == "agy").Lines.All(l => l.Stale));
+                Check(failure.Single(c => c.Agent == "work").Note.Contains("signed in"));
+                var changed = ag("second");
+                var disabled = ag("first");
+                disabled.Disabled = true;
+                var logout = ag("first");
+                logout.SignedOut = true;
+                foreach (var next in new[] { changed, disabled, logout })
+                {
+                    next.Lines = new QuotaLine[0];
+                    Check(QuotaCard.Merge(new[] { old }, new[] { next }).Single().Lines.Length == 0);
+                }
+                var bucket = ag("first");
+                bucket.Lines[0].Disabled = true;
+                bucket.Lines[0].Remaining = null;
+                Check(!QuotaCard.Merge(new[] { old }, new[] { bucket }).Single().Lines.Single().Known);
+            });
             test("Quota overview keeps saved accounts and bridge profiles separate from switching", delegate
             {
                 var view = new MainView(true);
@@ -61,16 +91,18 @@ namespace CodexAccountSwitcher
                 {
                     var list = (ListBox)view.Window.FindName("AccountList");
                     var selection = list.SelectedItem;
-                    Click(view, "QuotaNav");
+                    view.ShowQuotaPage();
                     var cards = (ItemsControl)view.Window.FindName("QuotaCards");
-                    Check(cards.Items.Count == 3 && list.Items.Count == 2);
-                    Check(((QuotaCard)cards.Items[2]).Lines.Count(line => line.Label.Contains("Claude 與 GPT")) == 2);
-                    Check(((QuotaCard)cards.Items[2]).Lines.Count(line => line.Label.Contains("Gemini")) == 2);
-                    Click(view, "QuotaRefresh");
+                    Check(cards.Items.Count == 2 && list.Items.Count == 2);
+                    Check(cards.Items.Cast<QuotaCard>().All(c => c.HasAction));
+                    Check(list.Items.Cast<AccountRow>().Sum(r => r.Lines.Length) == 3);
+                    Check(((QuotaCard)cards.Items[1]).Lines.Count(line => line.Label.Contains("Claude 與 GPT")) == 2);
+                    Check(((QuotaCard)cards.Items[1]).Lines.Count(line => line.Label.Contains("Gemini")) == 2);
+                    Click(view, "UsageButton");
                     Click(view, "AccountsNav");
                     Check(ReferenceEquals(list.SelectedItem, selection));
                     Check(((Grid)view.Window.FindName("AccountsPage")).Visibility == Visibility.Visible);
-                    Check(((Grid)view.Window.FindName("QuotaPage")).Visibility == Visibility.Collapsed);
+                    Check(view.Window.FindName("QuotaPage") == null && view.Window.FindName("QuotaNav") == null);
                 }
                 finally { view.Window.Close(); }
             });
@@ -83,19 +115,19 @@ namespace CodexAccountSwitcher
                     view.Window.ShowInTaskbar = false;
                     view.Window.Opacity = 0;
                     view.Window.Show();
-                    Click(view, "QuotaNav");
+                    view.ShowQuotaPage();
                     Click(view, "BudgetPlan");
                     var cards = (ItemsControl)view.Window.FindName("QuotaCards");
                     Func<Button[]> buttons = delegate {
                         view.Window.UpdateLayout();
-                        return Buttons(cards).Where(b => b.DataContext is QuotaLine).ToArray();
+                        return Buttons((Grid)view.Window.FindName("AccountsPage")).Where(b => b.DataContext is QuotaLine).ToArray();
                     };
                     var entries = buttons();
                     Check(entries.Length == 7 && entries.All(b => b.IsEnabled && b.ActualWidth >= b.DesiredSize.Width - b.Margin.Left));
                     Func<Button> gemini = () => buttons().Single(b => ((QuotaLine)b.DataContext).Pool == "gemini"
                         && ((QuotaLine)b.DataContext).Window == "five_hour");
                     EditReset(view, gemini(), false);
-                    Click(view, "QuotaRefresh");
+                    Click(view, "UsageButton");
                     Check(gemini().Content.ToString().StartsWith("手動") && ((QuotaLine)gemini().DataContext).Remaining == 86.3);
                     Check(buttons().Count(b => b.Content.ToString().StartsWith("手動")) == 2);
                     EditReset(view, gemini(), true);
@@ -114,7 +146,7 @@ namespace CodexAccountSwitcher
                 var view = new MainView(true);
                 try
                 {
-                    Click(view, "QuotaNav");
+                    view.ShowQuotaPage();
                     Click(view, "BudgetPlan");
                     Check(((StackPanel)view.Window.FindName("BudgetEditors")).Children.Count == 2);
                     DateTimeOffset reset;
@@ -135,7 +167,7 @@ namespace CodexAccountSwitcher
                 {
                     Click(view, "RoutingNav");
                     Check(((Grid)view.Window.FindName("RoutingPage")).Visibility == Visibility.Visible);
-                    Check(((Grid)view.Window.FindName("QuotaPage")).Visibility == Visibility.Collapsed);
+                    Check(view.Window.FindName("QuotaPage") == null && view.Window.FindName("QuotaNav") == null);
                     var flags = BindingFlags.Instance | BindingFlags.NonPublic;
                     var rules = (System.Collections.Generic.List<RoutingRule>)typeof(MainView).GetField("routingRules", flags).GetValue(view);
                     var add = (Button)typeof(MainView).GetField("routingAdd", flags).GetValue(view);
@@ -153,7 +185,7 @@ namespace CodexAccountSwitcher
                     Check(rules.Count == 2 && rules[1].Source == "antigravity:gpt");
                     save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                     Check(((TextBlock)typeof(MainView).GetField("routingStatus", flags).GetValue(view)).Text.Contains("未寫入"));
-                    Click(view, "QuotaNav");
+                    view.ShowQuotaPage();
                     Click(view, "RoutingNav");
                     Check(rules.Count == 2);
                     Click(view, "AccountsNav");

@@ -89,9 +89,14 @@ namespace CodexAccountSwitcher
             return Task.Run(() => Parse(Read("quota --overview", null, token)), token);
         }
 
+        private static bool IsLogin(string command)
+        {
+            return Regex.IsMatch(command, @"\Aauth [a-zA-Z0-9][a-zA-Z0-9_-]{0,63} --provider (claude|antigravity)\z");
+        }
+
         internal static Task<string> RoutingAsync(string command, string input, CancellationToken token)
         {
-            if (command != "auth claude --provider claude" && command != "add-agent claude claude" && command != "routing" && command != "save-routing" && command != "budget-status" && command != "budget-wake" && command != "budget-wake-rest" && command != "budget-ack" && command != "budget-allow" && command != "budget-reset" && command != "quota-resets" && command != "quota-reset") throw new ArgumentException("Invalid command");
+            if (!IsLogin(command) && command != "add-agent antigravity antigravity" && command != "add-agent claude claude" && command != "routing" && command != "save-routing" && command != "budget-status" && command != "budget-wake" && command != "budget-wake-rest" && command != "budget-ack" && command != "budget-allow" && command != "budget-reset" && command != "quota-resets" && command != "quota-reset") throw new ArgumentException("Invalid command");
             return Task.Run(() => Read(command, input, token), token);
         }
 
@@ -123,7 +128,7 @@ namespace CodexAccountSwitcher
                     RedirectStandardInput = input != null, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
                     StandardErrorEncoding = Encoding.UTF8
                 };
-                if (command == "auth claude --provider claude")
+                if (IsLogin(command))
                 {
                     // Let the official login own its terminal and browser flow.
                     start.CreateNoWindow = false;
