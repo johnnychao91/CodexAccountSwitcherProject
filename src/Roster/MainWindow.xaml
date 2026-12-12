@@ -72,6 +72,8 @@
             <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" VerticalAlignment="Center" Foreground="{x:Static roster:RosterTheme.Primary}" FontSize="13" FontWeight="SemiBold"/>
           </StackPanel>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <TextBlock x:Name="UpdateStatus" VerticalAlignment="Center" Margin="0,0,12,0" FontSize="12" Foreground="{x:Static roster:RosterTheme.Muted}"/>
+            <Button x:Name="CheckUpdateButton" Style="{StaticResource CaptionButton}" Width="94" Content="檢查更新" AutomationProperties.Name="檢查更新" FontSize="13" FontWeight="SemiBold"/>
             <Button x:Name="CaptionMinimizeButton" Style="{StaticResource CaptionButton}" ToolTip="最小化" AutomationProperties.Name="最小化">
               <Path Width="12" Height="12" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.2" Data="M 1,7 L 11,7"/>
             </Button>
@@ -107,7 +109,7 @@
           <TextBlock Text="只在這台電腦保存" Foreground="{x:Static roster:RosterTheme.Primary}" FontWeight="SemiBold" Margin="0,0,0,8"/>
           <TextBlock Text="使用 Windows 使用者加密，&#10;不需要提供密碼給本工具。" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="12" LineHeight="22" TextWrapping="Wrap"/>
           <Border Height="1" Background="{x:Static roster:RosterTheme.Gold}" Margin="0,21,0,16"/>
-          <TextBlock Text="v1.6.39" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="11"/>
+          <TextBlock x:Name="RosterVersion" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="11"/>
         </StackPanel>
       </Grid>
     </Border>

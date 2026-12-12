@@ -25,6 +25,7 @@ namespace CodexAccountSwitcher
             Directory.CreateDirectory(root);
             var passed = new List<string>(); var failed = new List<string>();
             Action<string, Action> test = (name, action) => { try { action(); passed.Add(name); } catch (Exception ex) { failed.Add(name + ": " + ex.ToString()); } };
+            RosterUpdateTests.Register(test, root);
             test("Operation diagnostics omit raw paths credentials messages exception data and unknown operation names", delegate
             {
                 string sentinel = Path.Combine(root, "private-sentinel") + " fake-access-sentinel";

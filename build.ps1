@@ -34,6 +34,19 @@ $desktopSources += (Join-Path $projectRoot 'src\Accounts\ProjectSidebar.cs')
 $desktopSources += (Join-Path $projectRoot 'src\Accounts\LocalCodexSnapshot.cs')
 $appDesktopSources = @('DesktopLauncher.cs', 'DesktopRuntimeCoordinator.cs', 'DesktopConversationClient.cs', 'DesktopContinuationWorkflow.cs') | ForEach-Object { Join-Path $projectRoot "src\Desktop\$_" }
 $testSources = @('SelfTests.cs', 'AccountOrderTests.cs', 'AccountUiTests.cs', 'ProcessInspectorTests.cs', 'SwitchWorkflowTests.cs', 'UsageModelTests.cs', 'UsageSessionTests.cs', 'AutoSwitchTests.cs', 'ManagedRuntimeClientTests.cs', 'ManagedBridgeTests.cs', 'ProjectSidebarTests.cs', 'QuotaResetTests.cs', 'QuotaResetIntegrationTests.cs', 'DesktopNativeTests.cs', 'DesktopLocalWorkPolicyTests.cs', 'DesktopWebSocketTests.cs', 'DesktopSessionTests.cs', 'DesktopAutoStartTests.cs', 'ContinuationTicketTests.cs', 'ContinuationAdmissionTests.cs', 'DesktopConversationClientTests.cs', 'DesktopContinuationWorkflowTests.cs', 'DesktopAppRelayTests.cs') | ForEach-Object { Join-Path $projectRoot "tests\suites\$_" }
+$versionFile = Join-Path $OutputRoot 'obj\RosterVersion.txt'
+New-Item -ItemType Directory -Force -Path (Split-Path $versionFile) | Out-Null
+[IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($versionFile), (Split-Path $release -Leaf).Substring(1))
+$argsList += "/resource:$versionFile,RosterVersion.txt"
+$publicKey = Join-Path $projectRoot 'release-public-key.xml'
+if (Test-Path -LiteralPath $publicKey -PathType Leaf) {
+    $xml = [xml](Get-Content -LiteralPath $publicKey -Raw)
+    if ($xml.DocumentElement.Name -ne 'RSAKeyValue' -or $xml.DocumentElement.ChildNodes.Count -ne 2 -or
+        !$xml.RSAKeyValue.Modulus -or !$xml.RSAKeyValue.Exponent) { throw 'Expected a public RSA XML key only.' }
+    $argsList += "/resource:$publicKey,release-public-key.xml"
+}
+$argsList += (Join-Path $projectRoot 'src\Roster\RosterUpdate.cs')
+$argsList += (Join-Path $projectRoot 'tests\suites\RosterUpdateTests.cs')
 $argsList += $accountSources
 $argsList += $runtimeSources
 $argsList += $desktopSources

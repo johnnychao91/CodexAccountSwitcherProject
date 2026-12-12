@@ -125,7 +125,7 @@ namespace CodexAccountSwitcher
         private void Click(string name, RoutedEventHandler handler) { Element<Button>(name).Click += handler; }
         private ListBox List { get { return Element<ListBox>("AccountList"); } }
         private Account Selected { get { var row = List.SelectedItem as AccountRow; return row == null ? null : row.Account; } }
-        public MainView(bool demoMode)
+        public MainView(bool demoMode, bool afterUpdate = false)
         {
             demo = demoMode;
             home = Installation.CodexHome;
@@ -136,6 +136,8 @@ namespace CodexAccountSwitcher
             InitializeQuotaPage();
             InitializeBudgetAlerts();
             InitializeRoutingPage();
+            Element<TextBlock>("RosterVersion").Text = "v" + RosterUpdate.Current;
+            Click("CheckUpdateButton", CheckUpdate);
             Click("CaptionMinimizeButton", delegate { SystemCommands.MinimizeWindow(Window); });
             Click("CaptionMaximizeButton", delegate
             {
@@ -216,7 +218,7 @@ namespace CodexAccountSwitcher
                 if (desktopStartupLifetime.IsCancellationRequested || closing) return;
                 if (runtimes != null) await RefreshDesktopControlState();
                 if (desktopStartupLifetime.IsCancellationRequested || closing) return;
-                if (runtimes != null) { desktopStartupTimer.Start(); await TryStartDesktopAutomatically(); }
+                if (!afterUpdate && runtimes != null) { desktopStartupTimer.Start(); await TryStartDesktopAutomatically(); }
                 if (desktopStartupLifetime.IsCancellationRequested || closing) return;
                 await RefreshUsage();
                 if (desktopStartupLifetime.IsCancellationRequested || closing) return;
@@ -1329,15 +1331,26 @@ namespace CodexAccountSwitcher
             { var app = new Application(); var view = new MainView(true); view.ShowQuotaPage(); view.Render(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--preview-wait")
             { var app = new Application(); new MainView(true).Render(args[1], true); return 0; }
-            if (args.Length != 0) return 2;
+            bool updated = args.Length == 1 && args[0] == "--updated";
+            if (args.Length != 0 && !updated && !(args.Length == 1 && args[0] == "--current")) return 2;
+            if (args.Length == 0 && RosterUpdate.LaunchNewer(false)) return 0;
             bool first;
             using (var mutex = new Mutex(true, "Local\\CodexAccountSwitcher-" + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value, out first))
             {
                 if (!first) { MessageBox.Show("Codex Roster 已經開啟，請使用原本的視窗。", "Codex Roster"); return 0; }
-                try { var app = new Application(); var view = new MainView(false); app.Run(view.Window); return 0; }
+                try
+                {
+                    var app = new Application();
+                    var view = new MainView(false, updated);
+                    app.Run(view.Window);
+                    if (!view.RestartForUpdate) return 0;
+                }
                 catch { MessageBox.Show("無法開啟 Codex Roster。請確認使用 Windows 10 / 11 與 .NET Framework 4.8。", "Codex Roster"); return 1; }
                 finally { mutex.ReleaseMutex(); }
             }
+            if (RosterUpdate.LaunchNewer(true)) return 0;
+            MessageBox.Show("新版已安裝，但自動啟動失敗。請重新開啟 Codex Roster。", "Codex Roster");
+            return 1;
         }
     }
 }

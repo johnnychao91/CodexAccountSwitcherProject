@@ -103,10 +103,12 @@ namespace CodexAccountSwitcher
                 string exeDir = Path.GetDirectoryName(typeof(BridgeQuotaReader).Assembly.Location);
                 DirectoryInfo releaseVersion = new DirectoryInfo(exeDir);
                 DirectoryInfo release = releaseVersion.Parent;
-                if (!Regex.IsMatch(releaseVersion.Name, @"^v\d+\.\d+\.\d+$", RegexOptions.IgnoreCase) || release == null ||
-                    !String.Equals(release.Name, "release", StringComparison.OrdinalIgnoreCase) || release.Parent == null) return null;
-                string root = release.Parent.FullName;
-                string python = Path.Combine(root, ".venv", "Scripts", "python.exe");
+                bool installed = String.Equals(exeDir, Path.Combine(RosterUpdate.Root, "versions", RosterUpdate.Current.ToString()),
+                    StringComparison.OrdinalIgnoreCase);
+                if (!installed && (!Regex.IsMatch(releaseVersion.Name, @"^v\d+\.\d+\.\d+$", RegexOptions.IgnoreCase) || release == null ||
+                    !String.Equals(release.Name, "release", StringComparison.OrdinalIgnoreCase) || release.Parent == null)) return null;
+                string root = installed ? exeDir : release.Parent.FullName;
+                string python = Path.Combine(installed ? RosterUpdate.Root : root, ".venv", "Scripts", "python.exe");
                 string bridge = Path.Combine(root, "bridge_cli.py");
                 if (!File.Exists(python) || !File.Exists(bridge))
                     return command == "quota --overview" ? Json.Encode(new[] { new { Name = "AI Bridge", Source = "本機", Note = "尚未安裝本機 AI Bridge，請依專案指南建立 Python 環境。", Lines = new object[0] } }) : null;

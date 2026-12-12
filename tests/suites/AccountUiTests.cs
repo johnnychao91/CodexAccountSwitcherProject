@@ -110,7 +110,13 @@ namespace CodexAccountSwitcher
                     Check(ReferenceEquals(bar.BorderBrush, RosterTheme.SoftGold));
                     Check(chrome.CornerRadius.TopLeft == 10 && chrome.CaptionHeight > 0 && chrome.ResizeBorderThickness.Top > 0);
                     Check(chrome.GlassFrameThickness == new Thickness(0) && !chrome.UseAeroCaptionButtons);
-                    foreach (string name in new[] { "CaptionMinimizeButton", "CaptionMaximizeButton", "CaptionCloseButton" })
+                    Check(((TextBlock)view.Window.FindName("RosterVersion")).Text == "v" + RosterUpdate.Current);
+                    if (RosterUpdate.PublicKey == null)
+                    {
+                        Click(view, "CheckUpdateButton");
+                        Check(((TextBlock)view.Window.FindName("UpdateStatus")).Text.Contains("公鑰"));
+                    }
+                    foreach (string name in new[] { "CheckUpdateButton", "CaptionMinimizeButton", "CaptionMaximizeButton", "CaptionCloseButton" })
                     {
                         var button = Button(view, name);
                         Check(button.Focusable && System.Windows.Shell.WindowChrome.GetIsHitTestVisibleInChrome(button));
