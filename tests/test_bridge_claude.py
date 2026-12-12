@@ -5,10 +5,11 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from ai_bridge import catalog, profile_manager as profiles, providers, routing, task_manager
 from ai_bridge.security import private_file
+from ai_bridge import claude_desktop as desktop
 
 SESSION = "00000000-2222-3333-4444-555555555555"
 FAKE = r"""
@@ -98,10 +99,67 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(cli, "load_agents", return_value=agents), patch("ai_bridge.quota.google_quota") as google:
             cards = await cli.quota_cards(overview=True)
             self.assertEqual(cards[0]["Lines"], [])
-            self.assertIn("Claude Code", cards[0]["Note"])
+            self.assertIn("找不到可用的 Claude Code", cards[0]["Note"])
             google.assert_not_called()
         data = await catalog.discover(agents)
         self.assertFalse(any(x["Available"] for x in data["Sources"]))
+        self.assertFalse(any(x["CanLogin"] for x in data["Sources"]))
+
+    async def test_bundled_cli_login_and_status(self):
+        with patch.object(desktop, "bundled", return_value=True), patch.object(desktop, "trusted", return_value=True), \
+                patch.object(providers.claude, "validate_customizations"), \
+                patch.object(providers.tempfile, "TemporaryDirectory", return_value=contextlib.nullcontext(".")), \
+                patch.object(providers, "_probe", side_effect=[
+                    (0, "2.1.345 (Claude Code)"), (0, " ".join(providers.claude._FLAGS) + " dontAsk"),
+                    (1, '{"loggedIn":false,"authMethod":"none"}')]):
+            data = await catalog.discover({"claude": self.agent})
+            source = data["Sources"][0]
+            self.assertTrue(source["CanLogin"])
+            self.assertFalse(source["Available"])
+            self.assertIn("桌面版內建", source["Note"])
+            self.assertIn("CLI 尚未登入", source["Note"])
+
+    async def test_status_json_ignores_bom_and_stderr(self):
+        process = AsyncMock(returncode=1)
+        process.communicate.return_value = (b'\xef\xbb\xbf{"loggedIn":false,"authMethod":"none"}', b"warning")
+        with patch.object(providers.asyncio, "create_subprocess_exec", return_value=process):
+            result = await providers._probe(["claude.exe", "auth", "status", "--json"], {}, ".")
+        self.assertEqual(providers.claude.authentication(*result), "required")
+
+    def test_desktop_versions_signature_and_replacement(self):
+        desktop._signed.cache_clear()
+        self.addCleanup(desktop._signed.cache_clear)
+        root = Path.cwd() / "Claude-Data/claude_pzs8sxrjxfjjc/claude-code"
+        older = root / "2.1.99/a93061786b48/claude.exe"
+        newest = root / "2.1.345/a93061786b48/claude.exe"
+        entries = {root: [older.parents[1], newest.parents[1], root / "unrelated"],
+                   older.parents[1]: [older.parent], newest.parents[1]: [newest.parent, newest.parents[1] / "nested"]}
+        with patch.object(Path, "iterdir", autospec=True, side_effect=entries.__getitem__), \
+                patch.object(desktop, "_plain", return_value=True), \
+                patch.object(desktop, "_identity", return_value=(1,)) as identity:
+            with patch.object(desktop, "_root", return_value=root), \
+                    patch.object(desktop, "_signed", side_effect=lambda path, *_: path == older) as verify:
+                self.assertEqual(desktop.discover(), str(older))
+                self.assertEqual([call.args[0] for call in verify.call_args_list], [newest, older])
+                verify.side_effect = None
+                verify.return_value = False
+                self.assertIsNone(desktop.discover())
+                agent = profiles.Agent("claude", "Claude", "claude", str(older))
+                with self.assertRaises(ValueError):
+                    profiles.authenticate(agent)
+                with self.assertRaises(ValueError):
+                    providers.build_command(agent, "read_only", None, "test")
+            with patch.object(desktop, "_root", return_value=root), \
+                    patch.dict(os.environ, SystemRoot=str(Path.cwd())), patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True), \
+                    patch.object(subprocess, "run") as run, patch.object(desktop.time, "monotonic", return_value=1):
+                run.return_value = subprocess.CompletedProcess([], 0, stdout=b"verified\r\n")
+                self.assertTrue(desktop.trusted(newest))
+                self.assertTrue(desktop.trusted(newest))
+                run.assert_called_once()
+                identity.return_value = (2,)
+                run.return_value = subprocess.CompletedProcess([], 1, stdout=b"")
+                self.assertFalse(desktop.trusted(newest))
+                self.assertEqual(run.call_count, 2)
 
     def test_native_install_path_and_path_fallback(self):
         home = Path.cwd() / "fake-home"
@@ -112,7 +170,12 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(profiles._resolve_executable("claude"), str(native.resolve()))
             exists.side_effect = lambda p: p == fallback
             self.assertEqual(profiles._resolve_executable("claude"), str(fallback.resolve()))
-            self.assertIsNone(profiles._resolve_executable("claude", str(home / "claude.cmd")))
+            with patch.object(desktop, "discover", return_value="bundled") as discover:
+                self.assertEqual(profiles._resolve_executable("claude"), str(fallback.resolve()))
+                self.assertIsNone(profiles._resolve_executable("claude", str(home / "claude.cmd")))
+                discover.assert_not_called()
+                exists.side_effect = lambda p: False
+                self.assertEqual(profiles._resolve_executable("claude"), "bundled")
 
     def test_login_and_errors(self):
         with patch.object(profiles, "_mkdir"), patch.object(profiles, "config_root", return_value=Path(".")), \

@@ -16,6 +16,7 @@ namespace CodexAccountSwitcher
         public string Name { get; set; }
         public bool Available { get; set; }
         public bool TargetOnly { get; set; }
+        public bool CanLogin { get; set; }
         public string Note { get; set; }
         public override string ToString() { return (Name ?? Id) + (Available ? "" : "（不可用）"); }
     }
@@ -85,7 +86,7 @@ namespace CodexAccountSwitcher
             panel.Children.Add(new TextBlock { Text = "文字任務分派規則", FontSize = 18, FontWeight = FontWeights.SemiBold });
             panel.Children.Add(new TextBlock { Text = "主 Codex 判斷任務類型，再依序套用符合條件的額度規則。無符合項目時由主 Codex 處理，不會切換登入帳號。", Foreground = RosterTheme.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 12) });
             panel.Children.Add(new TextBlock { Text = "原生 Claude Code", FontSize = 16, FontWeight = FontWeights.SemiBold });
-            panel.Children.Add(new TextBlock { Text = "請在終端機執行 winget install Anthropic.ClaudeCode，重開終端機後執行 claude auth login，再用 claude auth status 確認。重新開啟此頁更新狀態。原生 Claude 僅接收文字及指定檔案，請在規則目標選擇，與 Antigravity 分開計算。", TextWrapping = TextWrapping.Wrap, Foreground = RosterTheme.Muted, Margin = new Thickness(0, 5, 0, 10) });
+            panel.Children.Add(new TextBlock { Text = "優先使用獨立 CLI，找不到時會檢查桌面版內建的官方 Claude Code。桌面版與 CLI 登入狀態可能不同。請按下方按鈕完成 CLI 登入，再重新開啟此頁確認。原生 Claude 僅接收文字及指定檔案，與 Antigravity 分開計算。", TextWrapping = TextWrapping.Wrap, Foreground = RosterTheme.Muted, Margin = new Thickness(0, 5, 0, 10) });
             addClaude = new Button { Content = "加入 Claude Code 到 Bridge", HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
             addClaude.Click += async delegate {
@@ -107,7 +108,7 @@ namespace CodexAccountSwitcher
                 loginClaude.Content = "請在終端機完成登入…";
                 try {
                     var result = await BridgeQuotaReader.RoutingAsync("auth claude --provider claude", null, CancellationToken.None);
-                    if (String.IsNullOrEmpty(result)) { loginClaude.Content = "登入未完成，確認安裝後重試"; return; }
+                    if (String.IsNullOrEmpty(result)) { loginClaude.Content = "登入未完成，按此重試"; return; }
                     loginClaude.Content = "開啟 Claude Code 官方登入";
                     await LoadRouting(true);
                 } finally { loginClaude.IsEnabled = true; }
@@ -152,7 +153,7 @@ namespace CodexAccountSwitcher
         {
             routingData = data;
             addClaude.Visibility = demo || data.Sources.Any(o => o.TargetOnly) ? Visibility.Collapsed : Visibility.Visible;
-            loginClaude.Visibility = !demo && data.Sources.Any(o => o.TargetOnly && o.Id == "claude:sonnet")
+            loginClaude.Visibility = !demo && data.Sources.Any(o => o.TargetOnly && o.Id == "claude:sonnet" && o.CanLogin)
                 ? Visibility.Visible : Visibility.Collapsed;
             routingProfileChanging = true; routingPrimary.SelectedIndex = -1; routingSecondary.SelectedIndex = -1; routingProfileChanging = false;
             BindRoutingProfiles(data);

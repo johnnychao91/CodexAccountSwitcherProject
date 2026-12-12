@@ -94,13 +94,18 @@ def _windows(rows, provider, pool="claude_gpt"):
 
 
 def claude_note(probe):
+    if probe.get("missing"):
+        return "找不到可用的 Claude Code，請確認已安裝原生 CLI 或具官方簽章的桌面版內建 CLI。"
+    prefix = "已偵測到桌面版內建 Claude Code。 " if probe.get("bundled") else ""
     if not probe.get("available") and not probe.get("version"):
-        return "找不到 Claude Code，請安裝官方原生 CLI。"
+        return prefix + "無法執行 Claude Code，請確認官方 CLI 可用。"
+    if probe.get("authentication") == "required":
+        return prefix + "CLI 尚未登入。請按「開啟 Claude Code 官方登入」。桌面版登入狀態可能不同。"
     if probe.get("authentication") != "authenticated":
-        return "請執行 claude auth login，再用 claude auth status 確認訂閱登入。"
+        return prefix + "無法確認 CLI 訂閱登入，請檢查 Claude Code 設定。"
     if "read_only" not in probe.get("modes", []):
-        return "無法確認唯讀選項，請更新 Claude Code 並檢查管理設定。"
-    return "已登入，僅限文字。模型權限依訂閱而定，CLI 不提供剩餘額度。"
+        return prefix + "無法確認唯讀選項，請更新 Claude Code 並檢查管理設定。"
+    return prefix + "CLI 已登入，僅限文字。模型權限依訂閱而定，CLI 不提供剩餘額度。"
 
 
 async def _one(agent):
@@ -115,7 +120,8 @@ async def _one(agent):
         note = claude_note(probe) if enabled else "已停用或未開放唯讀工作。"
         models = {name: name for name in claude.MODELS}
         sources = [{"Id": agent.id + ":" + name, "Name": agent.display_name + " " + name.title(),
-                    "Available": ready, "TargetOnly": True, "Note": note} for name in models]
+                    "Available": ready, "TargetOnly": True, "Note": note,
+                    "CanLogin": bool(enabled and agent.executable and probe.get("version"))} for name in models]
         return sources, None, models, {}, {}, None
     kinds = [("gpt", " GPT")]
     if agent.provider == "antigravity":

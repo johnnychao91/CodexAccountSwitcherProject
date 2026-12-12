@@ -11,6 +11,8 @@ import tomllib
 from functools import lru_cache
 import time
 
+from . import claude_desktop
+
 REPO = Path(__file__).resolve().parent.parent
 ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
@@ -143,15 +145,23 @@ def _resolve_executable(provider: str, explicit: str | None = None) -> str | Non
         ext = path.suffix.lower()
         allowed = os.name != "nt" or ext == ".exe" or (provider == "gemini" and ext in {".js", ".mjs"})
         if allowed and path.is_file() and ext not in {".cmd", ".bat", ".ps1"}:
-            return str(path.resolve())
+            resolved = path.resolve()
+            if provider == "claude" and claude_desktop.bundled(resolved) and not claude_desktop.trusted(resolved):
+                continue
+            return str(resolved)
+    if provider == "claude" and not explicit:
+        return claude_desktop.discover()
     return None
 
 
 def find_executable(provider: str, explicit: str | None = None) -> str | None:
     if explicit:
         return _resolve_executable(provider, explicit)
-    return _find_default(provider, int(time.monotonic() // 30), os.environ.get("PATH"), str(Path.home()),
-                         os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA"))
+    result = _find_default(provider, int(time.monotonic() // 30), os.environ.get("PATH"), str(Path.home()),
+                           os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA"))
+    if provider == "claude" and result and claude_desktop.bundled(Path(result)) and not claude_desktop.trusted(Path(result)):
+        return claude_desktop.discover()
+    return result
 
 
 @lru_cache(maxsize=32)
@@ -294,6 +304,8 @@ def authenticate(agent: Agent) -> int:
                 raise FileNotFoundError("Node.js is required to run Gemini CLI")
             command.insert(0, node)
     elif agent.provider == "claude":
+        if claude_desktop.bundled(Path(agent.executable)) and not claude_desktop.trusted(Path(agent.executable)):
+            raise ValueError("Unverified Claude Desktop CLI")
         command = [agent.executable, "auth", "login"]
     elif agent.provider == "antigravity":
         command = [agent.executable]

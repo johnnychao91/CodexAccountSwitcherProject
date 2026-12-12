@@ -26,6 +26,8 @@ Registration calls the official `codex mcp add` command for `local-ai-bridge`. I
 
 ## Native Claude Code
 
+Windows prefers the standalone native install, WinGet link and PATH. If none is available, the bridge checks `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude-code\<version>\<build>\claude.exe` in descending version order. Only a valid Anthropic, PBC Authenticode signature is accepted there. Desktop and CLI sign-in can differ. The bridge never imports desktop credentials, installs the CLI or signs in automatically. For the bundled CLI, use the login button and bridge doctor below even when `claude` is absent from PATH.
+
 Install [Claude Code for Windows](https://code.claude.com/docs/en/setup) with `winget install Anthropic.ClaudeCode` or the official native installer. Install Git for Windows if required by the CLI. Restart your terminal and Roster after PATH changes. The bridge checks `%USERPROFILE%\.local\bin\claude.exe` and native executables on PATH. Shell wrappers are rejected.
 
 New configurations include the optional `claude` agent. For an older configuration, open **模型與規則 → 加入 Claude Code 到 Bridge** or run `& $python -I $bridge add-agent claude claude` once. This appends a profile and preserves existing rules. If the ID is taken, use another ID and replace the prefix in the commands and targets below.

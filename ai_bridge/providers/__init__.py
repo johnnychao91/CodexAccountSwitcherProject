@@ -9,6 +9,7 @@ import re
 import tempfile
 
 from . import antigravity, claude, codex, gemini
+from .. import claude_desktop
 
 
 _PROVIDERS = {"claude": claude, "codex": codex, "antigravity": antigravity, "gemini": gemini}
@@ -20,6 +21,8 @@ def _executable(agent):
     if not agent.executable:
         raise FileNotFoundError(f"No executable found for {agent.id}")
     executable = Path(agent.executable)
+    if agent.provider == "claude" and claude_desktop.bundled(executable) and not claude_desktop.trusted(executable):
+        raise ValueError("Unverified Claude Desktop CLI")
     if executable.suffix.lower() in {".cmd", ".bat", ".ps1"}:
         raise ValueError("Shell wrappers cannot be used as provider executables")
     if agent.provider == "gemini" and executable.suffix.lower() in {".js", ".mjs"}:
@@ -87,6 +90,8 @@ async def _probe(argv, env, cwd):
         if isinstance(exc, asyncio.CancelledError):
             raise
         return -1, ""
+    if argv[1:] == claude.LOGIN_STATUS:
+        return process.returncode, stdout.decode("utf-8-sig", errors="replace")
     return process.returncode, (stdout + b"\n" + stderr).decode("utf-8", errors="replace")
 
 
@@ -94,6 +99,8 @@ async def inspect_agent(agent) -> dict:
     from ..profile_manager import agent_env
 
     result = {"available": False, "version": None, "authentication": "unknown", "modes": [], "resume": False}
+    if agent.provider == "claude" and not agent.executable:
+        return {**result, "missing": True, "reason": "No supported Claude Code executable found"}
     try:
         executable = _executable(agent)
         env = command_env(agent, "read_only", agent_env(agent))
@@ -101,6 +108,8 @@ async def inspect_agent(agent) -> dict:
         return {**result, "reason": str(error)}
 
     adapter = _PROVIDERS[agent.provider]
+    if adapter is claude:
+        result["bundled"] = claude_desktop.bundled(Path(agent.executable))
     with tempfile.TemporaryDirectory(prefix="ai-bridge-probe-") as cwd:
         checks = [executable + ["--version"], executable + adapter.HELP]
         reason = None
