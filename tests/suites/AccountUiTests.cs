@@ -65,6 +65,36 @@ namespace CodexAccountSwitcher
                 }
                 finally { view.Window.Close(); }
             });
+            test("Routing expands new rules and retains invalid drafts through refresh", delegate
+            {
+                var view = new MainView(true);
+                try
+                {
+                    Click(view, "RoutingNav");
+                    var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    Func<string, object> field = name => typeof(MainView).GetField(name, flags).GetValue(view);
+                    var rules = (System.Collections.Generic.List<RoutingRule>)field("routingRules");
+                    var expanded = (System.Collections.Generic.HashSet<RoutingRule>)field("expandedRules");
+                    var boxes = (System.Collections.Generic.Dictionary<RoutingRule, TextBox>)field("percentBoxes");
+                    Check(expanded.Count == 0);
+                    ((Button)field("routingAdd")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    var draft = rules.Last();
+                    Check(expanded.SetEquals(new[] { draft }));
+                    boxes[draft].Text = "101";
+                    Click(view, "RoutingRefresh");
+                    Check(boxes[draft].Text == "101" && expanded.Contains(draft));
+                    Click(view, "RoutingSave");
+                    Check(((TextBlock)field("routingStatus")).Text.Contains("0 至 100"));
+                    boxes[draft].Text = "12.5";
+                    Click(view, "RoutingSave");
+                    Check(draft.Percent == 12.5 && ((TextBlock)field("routingStatus")).Text.Contains("未寫入"));
+                    var models = (StackPanel)field("modelList");
+                    Check(models.Visibility == Visibility.Collapsed && models.Children.Count == 4);
+                    ((Button)field("showModels")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Check(models.Visibility == Visibility.Visible);
+                }
+                finally { view.Window.Close(); }
+            });
             test("Routing profile selectors use saved names, swap accounts, and reject duplicate automatic roles", delegate
             {
                 var view = new MainView(true);

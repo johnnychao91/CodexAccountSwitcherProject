@@ -239,7 +239,117 @@
         </StackPanel>
       </Grid>
     </Grid>
-    <Grid x:Name="RoutingPage" Grid.Row="1" Grid.Column="1" Margin="32,31,32,25" Visibility="Collapsed"/>
+    <Grid x:Name="RoutingPage" Grid.Row="1" Grid.Column="1" Margin="30,23,24,16" Visibility="Collapsed" UseLayoutRounding="True">
+      <Grid.Resources>
+        <Style TargetType="CheckBox">
+          <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="CheckBox">
+              <StackPanel Orientation="Horizontal" Background="Transparent">
+                <Border x:Name="Track" CornerRadius="10" Width="32" Height="18" Padding="2" Background="{x:Static roster:RosterTheme.Muted}">
+                  <Ellipse x:Name="Thumb" Width="14" Fill="{x:Static roster:RosterTheme.Surface}" HorizontalAlignment="Left"/>
+                </Border>
+                <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="Track" Property="Background" Value="{x:Static roster:RosterTheme.Primary}"/>
+                  <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Opacity" Value=".8"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value></Setter>
+        </Style>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+          <Setter Property="Padding" Value="12,7"/>
+          <Setter Property="FontSize" Value="13"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+          <Style.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{x:Static roster:RosterTheme.Primary}"/></Trigger>
+          </Style.Triggers>
+        </Style>
+        <Style TargetType="TextBox">
+          <Setter Property="Foreground" Value="{x:Static roster:RosterTheme.Ink}"/>
+          <Setter Property="CaretBrush" Value="{x:Static roster:RosterTheme.Primary}"/>
+          <Setter Property="MinHeight" Value="38"/>
+          <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="TextBox">
+              <Border x:Name="Frame" CornerRadius="8" Padding="9,6" Background="{x:Static roster:RosterTheme.Surface}" BorderThickness="1" BorderBrush="{x:Static roster:RosterTheme.SoftGold}">
+                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{x:Static roster:RosterTheme.Primary}"/></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value=".5"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value></Setter>
+        </Style>
+        <Style TargetType="ComboBox">
+          <Setter Property="MinHeight" Value="38"/>
+          <Setter Property="MaxDropDownHeight" Value="320"/>
+          <Setter Property="Foreground" Value="{x:Static roster:RosterTheme.Ink}"/>
+          <Setter Property="ItemContainerStyle"><Setter.Value>
+            <Style TargetType="ComboBoxItem">
+              <Setter Property="Foreground" Value="{x:Static roster:RosterTheme.Ink}"/>
+              <Setter Property="Template"><Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                  <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="10,9">
+                    <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{x:Static roster:RosterTheme.Cream}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+                    <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{x:Static roster:RosterTheme.Mist}"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value></Setter>
+            </Style>
+          </Setter.Value></Setter>
+          <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="ComboBox">
+              <Grid>
+                <Border x:Name="Frame" Background="{x:Static roster:RosterTheme.Surface}" BorderThickness="1" BorderBrush="{x:Static roster:RosterTheme.SoftGold}" CornerRadius="8">
+                  <DockPanel Margin="11,8">
+                    <Path DockPanel.Dock="Right" Data="M0,0 L5,5 L10,0" StrokeThickness="1.6" Stroke="{x:Static roster:RosterTheme.Primary}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    <TextBlock Text="{Binding SelectedItem, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </DockPanel>
+                </Border>
+                <ToggleButton Focusable="False" ClickMode="Press" Cursor="Hand" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                  <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
+                </ToggleButton>
+                <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" VerticalOffset="3" IsOpen="{TemplateBinding IsDropDownOpen}">
+                  <Border Background="{x:Static roster:RosterTheme.Surface}" BorderThickness="1" BorderBrush="{x:Static roster:RosterTheme.Lavender}" CornerRadius="9" Padding="4"
+                          Width="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+                      <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                    </ScrollViewer>
+                  </Border>
+                </Popup>
+              </Grid>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{x:Static roster:RosterTheme.Lavender}"/></Trigger>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{x:Static roster:RosterTheme.Primary}"/></Trigger>
+                <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Frame" Property="Background" Value="{x:Static roster:RosterTheme.Mist}"/></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value=".5"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value></Setter>
+        </Style>
+      </Grid.Resources>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <DockPanel Margin="0,0,10,16">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="RoutingRefresh" Content="重新整理" ToolTip="更新模型與額度，保留未儲存的變更" Margin="8,0"/>
+          <Button x:Name="RoutingSave" Content="儲存設定" Background="{x:Static roster:RosterTheme.Primary}" BorderBrush="{x:Static roster:RosterTheme.Primary}" Foreground="White" Padding="18,8"/>
+        </StackPanel>
+        <StackPanel>
+          <TextBlock Text="模型與規則" FontSize="23" FontWeight="SemiBold"/>
+          <TextBlock x:Name="RoutingStatus" Foreground="{x:Static roster:RosterTheme.Muted}" TextWrapping="Wrap" FontSize="13" Margin="0,4,0,0"/>
+        </StackPanel>
+      </DockPanel>
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="RoutingContent" Margin="0,0,10,12"/>
+      </ScrollViewer>
+    </Grid>
     <Grid x:Name="QuotaPage" Grid.Row="1" Grid.Column="1" Margin="32,31,32,25" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel>
