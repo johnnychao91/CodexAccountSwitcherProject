@@ -103,15 +103,21 @@ namespace CodexAccountSwitcher
                 string exeDir = Path.GetDirectoryName(typeof(BridgeQuotaReader).Assembly.Location);
                 DirectoryInfo releaseVersion = new DirectoryInfo(exeDir);
                 DirectoryInfo release = releaseVersion.Parent;
-                bool installed = String.Equals(exeDir, Path.Combine(RosterUpdate.Root, "versions", RosterUpdate.Current.ToString()),
-                    StringComparison.OrdinalIgnoreCase);
-                if (!installed && (!Regex.IsMatch(releaseVersion.Name, @"^v\d+\.\d+\.\d+$", RegexOptions.IgnoreCase) || release == null ||
-                    !String.Equals(release.Name, "release", StringComparison.OrdinalIgnoreCase) || release.Parent == null)) return null;
-                string root = installed ? exeDir : release.Parent.FullName;
-                string python = Path.Combine(installed ? RosterUpdate.Root : root, ".venv", "Scripts", "python.exe");
+                string root = exeDir;
+                if (!File.Exists(Path.Combine(root, "bridge_cli.py")) &&
+                    Regex.IsMatch(releaseVersion.Name, @"^v\d+\.\d+\.\d+$", RegexOptions.IgnoreCase) &&
+                    release != null && String.Equals(release.Name, "release", StringComparison.OrdinalIgnoreCase) &&
+                    release.Parent != null) root = release.Parent.FullName;
                 string bridge = Path.Combine(root, "bridge_cli.py");
-                if (!File.Exists(python) || !File.Exists(bridge))
-                    return command == "quota --overview" ? Json.Encode(new[] { new { Name = "AI Bridge", Source = "本機", Note = "尚未安裝本機 AI Bridge，請依專案指南建立 Python 環境。", Lines = new object[0] } }) : null;
+                string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+                if (String.IsNullOrEmpty(local)) local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string pointer = Path.Combine(local, "CodexRoster", "bridge-python.txt");
+                string python = File.Exists(pointer) ? File.ReadAllText(pointer, Encoding.UTF8).Trim() : "";
+                if (!Regex.IsMatch(python, @"^[A-Za-z]:[\\/]") ||
+                    !Regex.IsMatch(Path.GetFileName(python), @"^python(?:3(?:\.\d+)?)?\.exe$", RegexOptions.IgnoreCase) ||
+                    !File.Exists(python)) python = Path.Combine(root, ".venv", "Scripts", "python.exe");
+                if (!File.Exists(python) || !File.Exists(bridge) || !File.Exists(Path.Combine(root, "ai_bridge", "cli.py")))
+                    return command == "quota --overview" ? Json.Encode(new[] { new { Name = "AI Bridge", Source = "設定", Note = "請執行 Setup-Roster.cmd 初始化或修復 AI Bridge。", Lines = new object[0] } }) : null;
                 var start = new ProcessStartInfo(python, "-I \"" + bridge + "\" " + command) {
                     WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardInput = input != null, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,

@@ -1,4 +1,4 @@
-"""Local setup and administration. Registration uses Codex's supported MCP CLI."""
+"""Local setup and administration."""
 import argparse
 import asyncio
 import json
@@ -6,45 +6,11 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tomllib
 from datetime import datetime
 
-from .profile_manager import add_agent, authenticate, config_root, find_executable, init_config, load_agents
+from .profile_manager import add_agent, authenticate, init_config, load_agents
 from .security import redact
-from .task_manager import Manager, bridge_command, ensure_worker, worker
-
-
-def register():
-    exe = find_executable("codex")
-    if not exe:
-        raise ValueError("Codex CLI executable was not found")
-    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    config = home / "config.toml"
-    def read():
-        return tomllib.loads(config.read_text(encoding="utf-8-sig")) if config.exists() else {}
-    name = "local-ai-bridge"
-    command = bridge_command("serve")
-    before = read()
-    servers = before.get("mcp_servers", {})
-    entry = {"command": command[0], "args": command[1:], "env": {"AI_BRIDGE_HOME": str(config_root())}}
-    if name in servers:
-        if not all(servers[name].get(k) == v for k, v in entry.items()) or servers[name].get("enabled") is False:
-            raise ValueError("An incompatible MCP entry already uses local-ai-bridge. Existing entry preserved.")
-    else:
-        subprocess.run([exe, "mcp", "add", name, "--env", "AI_BRIDGE_HOME=" + str(config_root()), "--", *command],
-                       check=True, stdout=subprocess.DEVNULL)
-    after = read()
-    registered = after.get("mcp_servers", {}).pop(name, {})
-    if not all(registered.get(k) == v for k, v in entry.items()):
-        raise RuntimeError("MCP registration could not be verified")
-    if not after.get("mcp_servers"):
-        after.pop("mcp_servers", None)
-    before.get("mcp_servers", {}).pop(name, None)
-    if not before.get("mcp_servers"):
-        before.pop("mcp_servers", None)
-    if before != after:
-        raise RuntimeError("Other config values changed during registration. Review config.toml before continuing.")
-    return {"registered": name, "preserved_other_servers": sorted(after.get("mcp_servers", {}))}
+from .task_manager import Manager, ensure_worker, worker
 
 
 async def quota_cards(*, overview=False):
@@ -94,9 +60,11 @@ async def quota_cards(*, overview=False):
 def main():
     p = argparse.ArgumentParser(prog="ai-bridge")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("init", "doctor", "agents", "serve", "worker", "register-mcp", "routing", "save-routing", "budget-status", "budget-wake", "budget-wake-rest", "budget-ack", "budget-allow"):
+    for name in ("setup", "init", "doctor", "agents", "serve", "worker", "register-mcp", "routing", "save-routing", "budget-status", "budget-wake", "budget-wake-rest", "budget-ack", "budget-allow"):
         sub.add_parser(name)
     sub.add_parser("quota").add_argument("--overview", action="store_true", help="Show profiles included in the Roster quota overview")
+    for name in ("export-routing", "import-routing"):
+        sub.add_parser(name).add_argument("path", type=Path)
     a = sub.add_parser("add-agent")
     a.add_argument("id")
     a.add_argument("provider", choices=["claude", "codex", "gemini", "antigravity"])
@@ -154,9 +122,16 @@ def main():
         if cmd == "serve":
             from .server import serve
             return await serve()
-        m = Manager()
+        if cmd == "setup":
+            from .setup import interactive
+            return interactive()
         if cmd == "register-mcp":
+            from .registration import register
             return register()
+        if cmd in ("export-routing", "import-routing"):
+            from .portable import export_preferences, import_preferences
+            return (export_preferences if cmd == "export-routing" else import_preferences)(args.path)
+        m = Manager()
         if m.store.pending() or m.store.listing(status="running", limit=1):
             await ensure_worker(m.root)
         if cmd in ("doctor", "agents"):

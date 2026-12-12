@@ -95,8 +95,9 @@ def choose(settings, catalog, mode="read_only", task_fit="general"):
 
 async def primary_quota():
     # Roster reads the signed-in account in its existing ephemeral UsageSession.
-    exe = REPO / "release" / "v1.6.39" / "CodexRoster.exe"
-    if os.name != "nt" or not exe.is_file():
+    from .setup import roster_exe
+    exe = roster_exe(REPO)
+    if os.name != "nt" or not exe:
         return {}
     try:
         proc = await asyncio.create_subprocess_exec(
