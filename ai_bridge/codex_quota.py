@@ -76,13 +76,14 @@ def _sample(result, identity):
         if not isinstance(window, dict) or type(window.get("windowDurationMins")) not in (int, float) or window.get("windowDurationMins") != 10080:
             continue
         used, reset = window.get("usedPercent"), window.get("resetsAt")
-        if (type(used) not in (int, float) or not math.isfinite(used) or not 0 <= used <= 100
-                or type(reset) not in (int, float) or not math.isfinite(reset)):
+        if type(used) not in (int, float) or not 0 <= used <= 100:
             return None
-        try:
-            reset_at = datetime.fromtimestamp(reset).astimezone().isoformat(timespec="seconds")
-        except (ValueError, OverflowError, OSError):
-            return None
+        reset_at = None
+        if type(reset) in (int, float):
+            try:
+                reset_at = datetime.fromtimestamp(reset).astimezone().isoformat(timespec="seconds")
+            except (ValueError, OverflowError, OSError):
+                pass
         return {"remaining": 100 - used, "reset_at": reset_at, "account_id": identity, "has_five_hour": has_five_hour}
     return None
 

@@ -39,6 +39,25 @@ namespace CodexAccountSwitcher
                 }
                 finally { view.Window.Close(); }
             });
+            test("Weekly reset editor uses local dates and opens both demo accounts", delegate
+            {
+                var view = new MainView(true);
+                try
+                {
+                    Click(view, "QuotaNav");
+                    Click(view, "BudgetPlan");
+                    Check(((StackPanel)view.Window.FindName("BudgetEditors")).Children.Count == 2);
+                    DateTimeOffset reset;
+                    var tomorrow = DateTime.Today.AddDays(1);
+                    Check(MainView.TryBudgetTime(tomorrow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), "13:15", out reset));
+                    Check(reset.LocalDateTime == tomorrow.AddHours(13).AddMinutes(15));
+                    Check(!MainView.TryBudgetTime("2026-02-30", "24:01", out reset));
+                    Check(!MainView.TryBudgetTime("2000-01-01", "12:00", out reset));
+                    Click(view, "BudgetPlan");
+                    Check(((StackPanel)view.Window.FindName("BudgetPanel")).Visibility == Visibility.Collapsed);
+                }
+                finally { view.Window.Close(); }
+            });
             test("Routing demo keeps navigation and rule edits isolated", delegate
             {
                 var view = new MainView(true);

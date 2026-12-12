@@ -60,7 +60,7 @@ async def quota_cards(*, overview=False):
 def main():
     p = argparse.ArgumentParser(prog="ai-bridge")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("setup", "init", "doctor", "agents", "serve", "worker", "register-mcp", "routing", "save-routing", "budget-status", "budget-wake", "budget-wake-rest", "budget-ack", "budget-allow"):
+    for name in ("setup", "init", "doctor", "agents", "serve", "worker", "register-mcp", "routing", "save-routing", "budget-status", "budget-wake", "budget-wake-rest", "budget-ack", "budget-allow", "budget-reset"):
         sub.add_parser(name)
     sub.add_parser("quota").add_argument("--overview", action="store_true", help="Show profiles included in the Roster quota overview")
     for name in ("export-routing", "import-routing"):
@@ -102,7 +102,7 @@ def main():
         if cmd in ("budget-status", "budget-wake", "budget-wake-rest"):
             from .routing import budget_status
             return await budget_status(wake=cmd != "budget-status", rested=cmd == "budget-wake-rest")
-        if cmd in ("budget-ack", "budget-allow"):
+        if cmd in ("budget-ack", "budget-allow", "budget-reset"):
             from .routing import budget_action
             return budget_action(cmd, json.loads(sys.stdin.buffer.read(4096)))
         if cmd in ("routing", "save-routing"):

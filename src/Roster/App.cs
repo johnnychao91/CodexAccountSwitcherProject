@@ -1327,6 +1327,15 @@ namespace CodexAccountSwitcher
             if (args.Length == 1 && args[0] == "--primary-quota") return BridgeQuotaReader.PrintPrimary();
             if (args.Length == 2 && args[0] == "--preview-routing")
             { var app = new Application(); var view = new MainView(true); view.ShowRoutingPage(); view.Render(args[1]); return 0; }
+            if (args.Length == 2 && args[0] == "--preview-budget")
+            {
+                var app = new Application();
+                var view = new MainView(true);
+                view.ShowQuotaPage();
+                ((Button)view.Window.FindName("BudgetPlan")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                view.Render(args[1]);
+                return 0;
+            }
             if (args.Length == 2 && args[0] == "--preview-quota")
             { var app = new Application(); var view = new MainView(true); view.ShowQuotaPage(); view.Render(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--preview-wait")

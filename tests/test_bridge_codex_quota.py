@@ -69,6 +69,8 @@ class QuotaTests(unittest.TestCase):
         self.assertFalse(sample["has_five_hour"])
         self.assertEqual(sample["remaining"], 80)
         self.assertIn(":01", sample["reset_at"])
+        del result["rateLimits"]["secondary"]["resetsAt"]
+        self.assertEqual(_sample(result, "ACCOUNT"), {**sample, "reset_at": None})
         for invalid in (None, True, float("nan"), 101):
             result["rateLimits"]["secondary"]["usedPercent"] = invalid
             self.assertIsNone(_sample(result, "ACCOUNT"))

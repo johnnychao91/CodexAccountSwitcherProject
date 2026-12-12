@@ -45,6 +45,43 @@ class BudgetTests(unittest.TestCase):
         self.assertFalse(budget.state(ACCOUNT, "secondary", self.now + timedelta(days=1))["Override"])
         self.assertFalse(budget.allow_secondary(ACCOUNT, self.day, self.now + timedelta(days=1)))
 
+    def test_one_shot_deadline_reprices_latched_pause_and_tracks_latest_report(self):
+        self.assertTrue(self.observe(20)["Paused"])
+        edit = self.now + timedelta(hours=1)
+        row = budget.set_weekly_reset(ACCOUNT, "secondary", self.day, edit.isoformat(), self.now)
+        self.assertEqual((row["Days"], row["DailyAvailable"], row["Paused"]), (0, 20, False))
+        latest = self.now + timedelta(days=4)
+        row = self.observe(16, reset=latest)
+        self.assertEqual((row["ResetSource"], row["EffectiveReset"]), ("manual", edit.isoformat()))
+        self.assertEqual((row["ApiRemaining"], row["ReportedReset"]), (16, latest.isoformat()))
+        self.assertIsNone(budget.state(OTHER, "secondary", self.now)["EffectiveReset"])
+        self.assertEqual(budget.state(ACCOUNT, "primary", self.now)["ResetSource"], "manual")
+        row = budget.state(ACCOUNT, "secondary", edit)
+        self.assertEqual((row["EffectiveReset"], row["Paused"], row["DailyAvailable"]), (latest.isoformat(), True, 0))
+        self.assertEqual(budget.state(ACCOUNT, "secondary", self.now)["ResetSource"], "system")
+
+    def test_manual_without_system_reset_wake_and_clear(self):
+        local = self.now.astimezone(timezone(timedelta(hours=8)))
+        edit = local.replace(hour=7, minute=59) + timedelta(days=3)
+        budget.set_weekly_reset(ACCOUNT, "secondary", self.day, edit.timestamp(), local)
+        row = budget.observe(ACCOUNT, "secondary", False, 18, None, local)
+        self.assertEqual((row["Days"], row["Threshold"], row["Paused"]), (2, 24, True))
+        later = local + timedelta(days=1)
+        budget.wake(later)
+        row = budget.observe(ACCOUNT, "secondary", False, 18, None, later)
+        self.assertEqual((row["Days"], row["DailyAvailable"], row["Paused"]), (1, 6, False))
+        row = budget.set_weekly_reset(ACCOUNT, "secondary", row["Day"], None, later)
+        self.assertEqual((row["ApiRemaining"], row["EffectiveReset"], row["DailyAvailable"]), (18, None, None))
+
+    def test_invalid_edits_cannot_replace_estimate_or_exempt_five_hour_plan(self):
+        future = self.now + timedelta(days=5)
+        budget.set_weekly_reset(ACCOUNT, "secondary", self.day, future, self.now)
+        for bad in ("", "2026-12-12T12:00", self.now, self.now + timedelta(days=8), True, float("inf")):
+            self.assertIsNone(budget.set_weekly_reset(ACCOUNT, "secondary", self.day, bad, self.now))
+        self.assertIsNone(budget.set_weekly_reset(ACCOUNT, "primary", "old", None, self.now))
+        row = self.observe(0, has_five_hour=True)
+        self.assertEqual((row["EffectiveReset"], row["ApiRemaining"], row["Paused"]), (future.isoformat(), 0, False))
+
     def test_wake_boundary_and_rest(self):
         taipei = timezone(timedelta(hours=8))
         start = datetime(2026, 12, 12, 6, 30, tzinfo=taipei)

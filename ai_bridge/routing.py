@@ -149,7 +149,7 @@ def account_states(ids, mapping, samples):
             continue
         sample = samples.get(physical) or {}
         if sample.get("account_id") == ident:
-            row = budget.observe(ident, role, sample.get("has_five_hour"), sample["remaining"], sample["reset_at"])
+            row = budget.observe(ident, role, sample.get("has_five_hour"), sample.get("remaining"), sample.get("reset_at"))
         else:
             row = budget.state(ident, role)
         accounts.append(row)
@@ -193,14 +193,27 @@ async def budget_status(*, wake=False, rested=False):
 
 
 def budget_action(command, request):
+    if not isinstance(request, dict):
+        return {"Ok": False, "Error": "無效的預算設定。"}
     ident, day = request.get("Account"), request.get("Day")
     ids = roles.signed_in(load_agents())
     mapped = roles.bindings(read_settings(), ids)
     primary, secondary = ids.get(mapped["primary"]), ids.get(mapped["codex-secondary"])
+    if command == "budget-reset":
+        if (not ident or ident not in (primary, secondary) or request.get("Window") != "weekly"
+                or "ResetAt" not in request or not day):
+            return {"Ok": False, "Error": "帳號或週期已變更，請重新整理。"}
+        role = "primary" if ident == primary else "secondary"
+        row = budget.set_weekly_reset(ident, role, day, request["ResetAt"])
+        if not row:
+            return {"Ok": False, "Error": "請重新整理並選擇未來 7 天內的時間。"}
+        return {"Ok": True, "AccountState": row, "Error": ""}
     if command == "budget-allow":
         ok = bool(ident and ident == secondary and ident != primary and budget.allow_secondary(ident, day))
-    else:
+    elif command == "budget-ack":
         ok = bool(ident and ident in (primary, secondary) and budget.acknowledge(ident, day))
+    else:
+        ok = False
     return {"Ok": ok, "Error": "" if ok else "日期或角色已變更，請重新整理。"}
 
 
@@ -219,7 +232,7 @@ async def check_worker_budget(agent, *, refresh):
         from .codex_quota import codex_quota_with_sample
         _, sample = await codex_quota_with_sample(agent)
         if sample and ident == sample.get("account_id"):
-            row = budget.observe(ident, "secondary", sample.get("has_five_hour"), sample["remaining"], sample["reset_at"])
+            row = budget.observe(ident, "secondary", sample.get("has_five_hour"), sample.get("remaining"), sample.get("reset_at"))
     if row["Paused"]:
         raise ValueError("副 Codex 今日已暫停。請使用主 Codex，或在 Roster 額度總覽手動開啟副帳號。")
 

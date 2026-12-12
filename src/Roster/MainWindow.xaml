@@ -354,6 +354,7 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel>
         <Button x:Name="QuotaRefresh" DockPanel.Dock="Right" Content="更新全部額度" Background="{x:Static roster:RosterTheme.Primary}" Foreground="White" BorderThickness="0" VerticalAlignment="Center"/>
+        <Button x:Name="BudgetPlan" DockPanel.Dock="Right" Content="額度規劃" Margin="0,0,10,0" VerticalAlignment="Center"/>
         <TextBlock Text="額度總覽" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </DockPanel>
       <StackPanel Grid.Row="1" Margin="0,10,0,18">
@@ -362,6 +363,13 @@
         <Button x:Name="BudgetAllow" Content="今天允許使用副帳號" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="Collapsed"/>
       </StackPanel>
       <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+        <StackPanel>
+          <StackPanel x:Name="BudgetPanel" Visibility="Collapsed" Margin="0,0,8,14">
+            <TextBlock Text="額度規劃" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="預計重置時間使用本機時間。手動設定優先，清除或到期後改用系統回報。實際額度以 API 為準。" TextWrapping="Wrap" Foreground="{x:Static roster:RosterTheme.Muted}" Margin="0,6,0,0"/>
+            <StackPanel x:Name="BudgetEditors"/>
+            <TextBlock x:Name="BudgetFeedback" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{x:Static roster:RosterTheme.Primary}"/>
+          </StackPanel>
         <ItemsControl x:Name="QuotaCards" Margin="0,0,8,0">
           <ItemsControl.ItemTemplate><DataTemplate>
             <Border Background="{x:Static roster:RosterTheme.Surface}" BorderBrush="{x:Static roster:RosterTheme.SoftGold}" BorderThickness="1" CornerRadius="12" Padding="20,15" Margin="0,0,0,12">
@@ -388,8 +396,9 @@
             </Border>
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
+        </StackPanel>
       </ScrollViewer>
-      <TextBlock Grid.Row="3" Text="顯示剩餘百分比與本機重設時間。相同帳號可能同時出現在 Roster 與 AI Bridge，額度不重複加總。" FontSize="12" TextWrapping="Wrap" Foreground="{x:Static roster:RosterTheme.Muted}" Margin="0,14,0,0"/>
+      <TextBlock Grid.Row="3" Text="額度卡顯示系統回報的剩餘比例與本機重置時間。相同帳號的額度不重複加總。" FontSize="12" TextWrapping="Wrap" Foreground="{x:Static roster:RosterTheme.Muted}" Margin="0,14,0,0"/>
     </Grid>
   </Grid>
 </Window>

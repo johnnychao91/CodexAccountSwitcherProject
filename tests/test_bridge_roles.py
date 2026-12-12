@@ -121,6 +121,27 @@ class RoleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await routing.resolve("gpt"))["agent_id"], "codex-secondary")
         self.assertFalse(routing.budget_action("budget-allow", {**request, "Account": self.a})["Ok"])
 
+    async def test_reset_action_follows_account_after_swap_and_rejects_stale_login(self):
+        from datetime import datetime, timedelta, timezone
+        from ai_bridge import budget
+        future = datetime.now(timezone.utc) + timedelta(days=4)
+        request = {"Account": self.b, "Day": budget.active_day(), "Window": "weekly", "ResetAt": future.isoformat()}
+        self.assertTrue(routing.budget_action("budget-reset", request)["Ok"])
+        ids = roles.signed_in(profile_manager.load_agents())
+        samples = {"codex-secondary": {"account_id": self.b, "remaining": 12, "has_five_hour": False}}
+        rows = routing.account_states(ids, roles.bindings({}, ids), samples)
+        self.assertTrue(rows[1]["Paused"])
+        self.assertIsNone(rows[0]["ResetSource"])
+        routing.save(self.settings)
+        rows = routing.account_states(ids, roles.bindings(self.settings, ids), samples)
+        self.assertEqual((rows[0]["ResetSource"], rows[0]["Paused"]), ("manual", False))
+        self.assertIsNone(rows[1]["EffectiveReset"])
+        self.assertFalse(routing.budget_action("budget-reset", {**request, "Window": "bad"})["Ok"])
+        self.assertTrue(routing.budget_action("budget-reset", {**request, "ResetAt": None})["Ok"])
+        routing.save({"Image": "primary:image", "Rules": []})
+        fixture(self.other, "replacement")
+        self.assertFalse(routing.budget_action("budget-reset", request)["Ok"])
+
     async def test_replaced_login_cannot_run_queued_work(self):
         m = task_manager.Manager()
         routing.save(self.settings)

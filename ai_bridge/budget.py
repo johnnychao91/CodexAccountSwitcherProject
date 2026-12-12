@@ -1,5 +1,4 @@
 """Persistent, account-scoped daily quota warning and secondary pause ledger."""
-import math
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -79,6 +78,11 @@ def _db():
         acknowledged INTEGER NOT NULL DEFAULT 0, override INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(account, day))""")
     db.execute("CREATE TABLE IF NOT EXISTS wake_budget_clock (id INTEGER PRIMARY KEY CHECK(id=1), day TEXT NOT NULL)")
+    # One weekly window per physical account. Keep API observations separate from
+    # both the one-shot estimate and the latched daily warning.
+    db.execute("""CREATE TABLE IF NOT EXISTS weekly_plan (
+        account TEXT PRIMARY KEY, manual REAL, reported REAL, remaining REAL,
+        five_hour INTEGER, sample_day TEXT)""")
     return db
 
 
@@ -95,67 +99,112 @@ def _result(account, role, day, row=None):
             "Warn": bool(row and row["breached"] and not row["acknowledged"])}
 
 
-def state(account_id, role, now=None):
-    current, account = _time(now), _identity(account_id)
-    db = _db()
+def _instant(value):
     try:
-        db.execute("BEGIN IMMEDIATE")
-        day = _active(db, current)
-        row = db.execute("SELECT * FROM wake_day_budget WHERE account=? AND day=?", (account, day)).fetchone() if account else None
-        result = _result(account, role, day, row)
-        db.commit()
-        return result
-    finally:
-        db.close()
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if type(value) in (int, float):
+            value = datetime.fromtimestamp(value, timezone.utc)
+        if isinstance(value, datetime) and value.utcoffset() is not None:
+            return value.astimezone(timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        pass
+    return None
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def state(account_id, role, now=None):
+    return _plan(account_id, role, now)
 
 
 def observe(account_id, role, has_five_hour, remaining, reset_at, now=None):
-    current = _time(now)
+    return _plan(account_id, role, now, sample=(has_five_hour, remaining, reset_at))
+
+
+def set_weekly_reset(account_id, role, day, reset_at, now=None):
+    """Explicit null clears. All other edits must identify a future instant."""
+    if not _identity(account_id) or not day:
+        return None
+    return _plan(account_id, role, now, edit_day=day, reset_at=reset_at)
+
+
+def _plan(account_id, role, now, *, sample=None, edit_day=None, reset_at=None):
     account = _identity(account_id)
     _result(account, role, "")
-    valid_remaining = type(remaining) in (int, float) and math.isfinite(remaining) and 0 <= remaining <= 100
-    try:
-        if isinstance(reset_at, str):
-            reset = datetime.fromisoformat(reset_at.replace("Z", "+00:00"))
-        elif type(reset_at) in (int, float) and math.isfinite(reset_at):
-            reset = datetime.fromtimestamp(reset_at, timezone.utc)
-        elif isinstance(reset_at, datetime):
-            reset = reset_at
-        else:
-            reset = None
-        if reset is None or reset.tzinfo is None or reset.utcoffset() is None:
-            seconds = None
-        else:
-            seconds = (reset.astimezone(timezone.utc) - current.astimezone(timezone.utc)).total_seconds()
-    except (ValueError, OverflowError, OSError):
-        seconds = None
-    eligible = has_five_hour is False and valid_remaining and seconds is not None and 0 < seconds <= 7 * 86400
     db = _db()
     try:
         db.execute("BEGIN IMMEDIATE")
+        current = _time(now)
+        utc = current.astimezone(timezone.utc)
         day = _active(db, current)
         if not account:
-            result = _result(None, role, day)
-            db.commit()
-            return result
-        days = _reserve_days(current, reset, day, now is None) if eligible else None
+            return _result(None, role, day)
+        db.execute("INSERT OR IGNORE INTO weekly_plan(account) VALUES(?)", (account,))
+        plan = db.execute("SELECT * FROM weekly_plan WHERE account=?", (account,)).fetchone()
+        manual = _instant(plan["manual"])
+        if edit_day is not None:
+            if edit_day != day:
+                return None
+            manual = _instant(reset_at)
+            if reset_at is not None and (not manual or not utc < manual <= utc + timedelta(days=7)):
+                return None
+        if manual and manual <= utc:
+            manual = None
+        stamp = manual.timestamp() if manual else None
+        changed = stamp != plan["manual"]
+        if changed:
+            db.execute("UPDATE weekly_plan SET manual=? WHERE account=?", (stamp, account))
+            # Re-evaluate a breach against the new deadline, retaining explicit
+            # permission to work today independently of the reset preference.
+            db.execute("""UPDATE wake_day_budget SET breached=0, paused=0, acknowledged=0,
+                       remaining=NULL, threshold=NULL, days=NULL WHERE account=? AND day=?""", (account, day))
+
+        reported = _instant(plan["reported"])
+        amount = plan["remaining"] if plan["sample_day"] == day else None
+        five = None if plan["five_hour"] is None else bool(plan["five_hour"])
+        fresh = False
+        if sample:
+            flag, value, raw = sample
+            if type(value) in (int, float) and 0 <= value <= 100:
+                fresh = True
+                amount, reported = value, _instant(raw)
+                five = flag if type(flag) is bool else None
+                db.execute("""UPDATE weekly_plan SET reported=?, remaining=?, five_hour=?, sample_day=?
+                              WHERE account=?""",
+                           (reported.timestamp() if reported else None, amount, five, day, account))
+            elif flag is True:
+                five = True
+                amount = None
+                db.execute("UPDATE weekly_plan SET five_hour=1, remaining=NULL WHERE account=?", (account,))
+
+        effective = manual or (reported if reported and utc < reported <= utc + timedelta(days=7) else None)
+        eligible = five is False and amount is not None and effective is not None
+        days = _reserve_days(current, effective, day, now is None) if eligible else None
         threshold = 12 * days if eligible else None
-        breach = bool(eligible and remaining <= threshold)
-        if has_five_hour is True:
-            # A confirmed five-hour window makes the account exempt, even after a plan change.
+        breach = eligible and amount <= threshold
+        if five is True:
             db.execute("""UPDATE wake_day_budget SET breached=0, paused=0, remaining=NULL,
                 threshold=NULL, days=NULL WHERE account=? AND day=?""", (account, day))
-        db.execute("""INSERT INTO wake_day_budget(account,day,remaining,threshold,days,breached,paused)
-            VALUES(?,?,?,?,?,?,?) ON CONFLICT(account,day) DO UPDATE SET
-            remaining=CASE WHEN breached=1 THEN remaining ELSE excluded.remaining END,
-            threshold=CASE WHEN breached=1 THEN threshold ELSE excluded.threshold END,
-            days=CASE WHEN breached=1 THEN days ELSE excluded.days END,
-            breached=MAX(breached,excluded.breached), paused=MAX(paused,excluded.paused)""",
-            (account, day, remaining if eligible else None, threshold, days, int(breach),
-             int(breach and role == "secondary")))
+        if fresh or changed or (manual and breach and role == "secondary"):
+            db.execute("""INSERT INTO wake_day_budget(account,day,remaining,threshold,days,breached,paused)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(account,day) DO UPDATE SET
+                remaining=CASE WHEN breached=1 THEN remaining ELSE excluded.remaining END,
+                threshold=CASE WHEN breached=1 THEN threshold ELSE excluded.threshold END,
+                days=CASE WHEN breached=1 THEN days ELSE excluded.days END,
+                breached=MAX(breached,excluded.breached), paused=MAX(paused,excluded.paused)""",
+                (account, day, amount if eligible else None, threshold, days, int(breach),
+                 int(breach and role == "secondary")))
         row = db.execute("SELECT * FROM wake_day_budget WHERE account=? AND day=?", (account, day)).fetchone()
+        result = _result(account, role, day, row)
+        result.update(ReportedReset=_iso(reported), EffectiveReset=_iso(effective),
+                      ResetSource="manual" if manual else "system" if effective else None,
+                      ApiRemaining=amount, Fresh=fresh, HasFiveHour=five,
+                      ReserveDays=days, DailyAvailable=max(0, amount - threshold) if eligible else None)
         db.commit()
-        return _result(account, role, day, row)
+        return result
     finally:
         db.close()
 
