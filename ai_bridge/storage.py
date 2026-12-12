@@ -50,7 +50,8 @@ class Store:
 
     def summary(self, row):
         result = json.loads(row["result"] or "{}")
-        return {"task_id": row["id"], "agent_id": row["agent"], "project": row["project"],
+        hide_project = (result.get("error") or {}).get("field") == "working_directory"
+        return {"task_id": row["id"], "agent_id": row["agent"], "project": None if hide_project else row["project"],
                 "task_name": json.loads(row["request"])["task_name"], "status": row["status"],
                 "created_at": row["created"], "started_at": row["started"],
                 "elapsed_seconds": round((row["ended"] or time.time()) - (row["started"] or row["created"]), 3),

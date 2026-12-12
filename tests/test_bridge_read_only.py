@@ -1,10 +1,9 @@
 import hashlib
 import json
 from pathlib import Path
-import shutil
+import tempfile
 import unittest
 from unittest.mock import patch
-from uuid import uuid4
 
 from ai_bridge import catalog, providers, routing, server, task_manager as tasks
 from ai_bridge.profile_manager import Agent
@@ -18,9 +17,7 @@ class FixtureManager(tasks.Manager):
 
 class ReadOnlyRouteTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        base = Path.cwd() / ("route-test-" + uuid4().hex)
-        base.mkdir()
-        self.addCleanup(shutil.rmtree, base)
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.project = base / "project"
         self.project.mkdir()
         key = hashlib.sha256(str(self.project.resolve()).encode()).hexdigest()

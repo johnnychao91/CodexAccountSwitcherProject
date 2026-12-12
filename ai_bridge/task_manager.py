@@ -18,6 +18,19 @@ from .security import private_file, redact
 from .storage import Store, TERMINAL
 
 
+_DIRECTORY_ERROR = "Cannot access working_directory. Choose an existing directory the bridge can read."
+
+
+def _needs_directory_probe(agent, mode):
+    return mode == "read_only" and agent.provider in ("antigravity", "claude")
+
+
+def _probe_directory(path):
+    # Some filesystems defer access checks until iteration starts.
+    with os.scandir(path) as entries:
+        next(entries, None)
+
+
 def bridge_command(*args):
     entry = Path(__file__).resolve().parent.parent / "bridge_cli.py"
     return [sys.executable, "-I", *([str(entry)] if entry.is_file() else ["-m", "ai_bridge"]), *args]
@@ -165,13 +178,24 @@ class Manager:
         if execution_mode not in agent.modes:
             raise ValueError("Unsupported execution mode for this profile")
         p = Path(working_directory)
-        if not p.is_absolute() or not p.is_dir():
-            raise ValueError("working_directory must be an existing absolute directory")
-        p = p.resolve()
+        check_directory = _needs_directory_probe(agent, execution_mode)
+        try:
+            if not p.is_absolute() or not p.is_dir():
+                raise ValueError("working_directory must be an existing absolute directory")
+            p = p.resolve(strict=check_directory)
+        except OSError:
+            if not check_directory:
+                raise
+            raise ValueError(_DIRECTORY_ERROR) from None
         protected = [self.root, Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")).resolve(),
                      (Path.home() / ".gemini").resolve(), (Path.home() / ".claude").resolve()]
         if any(p.is_relative_to(x) or x.is_relative_to(p) for x in protected):
             raise ValueError("Working directory overlaps private provider or bridge state")
+        if check_directory:
+            try:
+                _probe_directory(p)
+            except OSError:
+                raise ValueError(_DIRECTORY_ERROR) from None
         if timeout is None:
             timeout = agent.timeout
         if type(timeout) is not int or not 1 <= timeout <= agent.timeout:
@@ -295,8 +319,18 @@ async def execute(store, root, ident, req):
         if store.row(ident)["cancel"]:
             state = "cancelled"
             return
-        ws = await asyncio.to_thread(workspace.prepare, Path(req["working_directory"]), mode, agent.id, ident,
-                                     worktree_root())
+        trees = worktree_root()
+        try:
+            ws = await asyncio.to_thread(workspace.prepare, Path(req["working_directory"]), mode, agent.id, ident,
+                                         trees)
+            if _needs_directory_probe(agent, mode):
+                await asyncio.to_thread(_probe_directory, ws["cwd"])
+        except OSError as exc:
+            if not _needs_directory_probe(agent, mode):
+                raise
+            kind = "permission_denied" if isinstance(exc, PermissionError) else "workspace"
+            result["error"] = {"kind": kind, "message": _DIRECTORY_ERROR, "field": "working_directory"}
+            return
         store.checkpoint(ident, ws)
         cwd = Path(ws["cwd"]).resolve()
         providers.validate_workspace(agent, cwd)
