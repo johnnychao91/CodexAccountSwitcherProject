@@ -17,6 +17,7 @@ PRIMARY = "primary:gpt"
 def validate(settings, catalog):
     images = {i["Id"] for i in catalog["ImageOptions"]}
     sources = {i["Id"] for i in catalog["Sources"]}
+    conditions = {i["Id"] for i in catalog["Sources"] if not i.get("TargetOnly")}
     if (not isinstance(settings, dict) or set(settings) - set(roles.ROLES.values()) != {"Image", "Rules"}
             or not isinstance(settings["Image"], str) or settings["Image"] not in images
             or not isinstance(settings["Rules"], list) or len(settings["Rules"]) > 32):
@@ -27,7 +28,7 @@ def validate(settings, catalog):
                 or rule.get("TaskFit") not in (None, "any", "opus_preferred", "large_frontend")
                 or type(rule["Enabled"]) is not bool
                 or any(not isinstance(rule[k], str) for k in ("Source", "Target", "Window", "Operator"))
-                or rule["Source"] not in sources or rule["Target"] not in sources
+                or rule["Source"] not in conditions or rule["Target"] not in sources
                 or rule["Window"] not in WINDOWS or rule["Operator"] not in OPS
                 or type(rule["Percent"]) not in (int, float) or not 0 <= rule["Percent"] <= 100):
             raise ValueError(f"第 {i} 條規則無效，請確認來源、條件、百分比與目標。")
@@ -85,7 +86,7 @@ def choose(settings, catalog, mode="read_only", task_fit="general"):
             return PRIMARY, "副帳號已到今日保留額度，改用主 Codex"
         target = targets[key]
         if (not target["Available"] or mode not in catalog["modes"].get(key, ())
-                or (remaining(catalog["quotas"].get(key, {})) or 0) <= 0):
+                or (not target.get("TargetOnly") and (remaining(catalog["quotas"].get(key, {})) or 0) <= 0)):
             skipped.append(f"第 {number} 條目標不可用或額度不足")
             continue
         return key, "，".join(skipped + [f"第 {number} 條符合，使用 {target['Name']}"])
@@ -127,10 +128,12 @@ async def snapshot(agents):
     catalog["modes"] = {a.id + ":gpt": a.modes if a.provider == "codex" else ("read_only",)
                         for a in agents.values()}
     for source in catalog["Sources"]:
-        if source["Id"].endswith((":opus", ":sonnet", ":orchestrator", ":orchestrator-neon")):
+        if source.get("TargetOnly") or source["Id"].endswith((":opus", ":sonnet", ":orchestrator", ":orchestrator-neon")):
             catalog["modes"][source["Id"]] = ("read_only",)
     catalog["modes"][PRIMARY] = ("read_only", "workspace_write")
     for source in catalog["Sources"]:
+        if source.get("TargetOnly"):
+            continue
         amount = remaining(catalog["quotas"][source["Id"]])
         source["Note"] += " 最低剩餘 " + (f"{amount:g}%" if amount is not None else "未知")
     return catalog

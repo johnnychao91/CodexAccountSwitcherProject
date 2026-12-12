@@ -24,6 +24,27 @@ During secondary Codex login, choose **Sign in with ChatGPT** and verify the acc
 
 Registration calls the official `codex mcp add` command for `local-ai-bridge`. It verifies the resulting entry and compares other configuration values. A conflicting entry with that name is preserved and reported. Keep the checkout and virtual environment at those paths. Open a fresh primary chat if an existing chat has not loaded the server. To unregister only this entry, use `codex mcp remove local-ai-bridge` with your primary CLI. The optional [primary instructions](../config/delegation-instructions.md) can be appended manually to your existing primary `AGENTS.md`. Registration does not install or overwrite instructions.
 
+## Native Claude Code
+
+Install [Claude Code for Windows](https://code.claude.com/docs/en/setup) with `winget install Anthropic.ClaudeCode` or the official native installer. Install Git for Windows if required by the CLI. Restart your terminal and Roster after PATH changes. The bridge checks `%USERPROFILE%\.local\bin\claude.exe` and native executables on PATH. Shell wrappers are rejected.
+
+New configurations include the optional `claude` agent. For an older configuration, open **模型與規則 → 加入 Claude Code 到 Bridge** or run `& $python -I $bridge add-agent claude claude` once. This appends a profile and preserves existing rules. If the ID is taken, use another ID and replace the prefix in the commands and targets below.
+
+Choose **開啟 Claude Code 官方登入** or run `& $python -I $bridge auth claude`. This starts `claude auth login` using the current user's Claude home. Complete the official browser login with your Claude subscription. Check `claude auth status` locally and run `& $python -I $bridge doctor`. Keep status output and credential files private. If the CLI is missing, the login is unconfirmed or the required safety options are unavailable, native Claude targets stay unavailable. Other agents keep their defaults.
+
+For a smoke test that uses subscription quota, run these commands from a project directory. Replace placeholders with the returned IDs.
+
+```powershell
+& $python -I $bridge run claude "Summarize the supplied document" --context-file README.md
+& $python -I $bridge wait TASK_ID
+& $python -I $bridge result TASK_ID
+& $python -I $bridge message claude SESSION_UUID "Give me the key point"
+```
+
+MCP `route_task` accepts `kind=gpt`, `execution_mode=read_only`, an absolute working directory, a prompt and `target=claude:sonnet`, `claude:opus` or `claude:haiku`. Include approved relative UTF-8 files in `context_files`. The CLI runs in a separate directory with tools, hooks, slash commands and MCP disabled. Claude Code keeps local session history for follow-ups. Use `send_message` with the returned session UUID. Only bridge-owned sessions in the original workspace can resume.
+
+**額度總覽** shows login and capability status. Model aliases follow the CLI and actual access depends on your subscription. Claude Code has no reported quota percentage here. In **模型與規則**, use a measured quota such as primary Codex weekly remaining as the condition and Claude Code as the target. The Google-backed `antigravity:opus` and `antigravity:sonnet` continue to use their separate Google login and shared Claude/GPT quota.
+
 ## Roster model preferences
 
 Open **我的帳號 → 主副設定檔** to choose the primary and secondary Codex roles by saved Roster account name. Roster matches the account and workspace to the current desktop login or an enabled, independently signed-in Bridge profile. A saved vault entry alone does not authorize a worker. Sign in through the isolated profile if needed. The two automatic selections follow the desktop and the original `codex-secondary` respectively. A pinned choice uses the same identity hash as Roster, so changing the label or list order has no effect. A missing pinned identity stops routing until corrected. No credentials are copied into settings or between profiles.
@@ -85,9 +106,10 @@ Register another profile with `add-agent my-codex codex`, then use `auth my-code
 | Provider | How the bridge invokes it | Modes and limitations |
 |---|---|---|
 | Codex | Bundled executable or a configured native CLI, `exec --json` with stdin and an explicit sandbox | Separate `CODEX_HOME`, home paths and file credentials for each account. Unattended workers disable approval escalation, external tools and network-enabled workspace writes. Read-only session resumption requires a compatible `exec resume`. |
+| Claude Code | Official native CLI and Claude subscription | Text only via stdin, JSON result and explicit UUID resume. |
 | Antigravity | Official `agy` CLI with Gemini models available to the signed-in Google account, stream-JSON input/output, and working directory set on the process | Read-only plan mode with explicit permission denies for writes, commands, MCP and URL tools. Continuation uses an explicit conversation UUID. A conflicting active customization blocks execution. |
 
-No adapter runs a shell wrapper or takes arbitrary extra CLI arguments. Model prompts go through stdin. The adapter checks the installed version and help. Configuration can narrow available modes. The built-in agent list includes secondary Codex and Antigravity. Existing custom Gemini CLI profiles remain readable through the legacy adapter. There is no automatic API-key fallback, account rotation or quota retry.
+No adapter runs a shell wrapper or takes arbitrary extra CLI arguments. Model prompts go through stdin. The adapter checks the installed version and help. Configuration can narrow available modes. The built-in agent list includes secondary Codex, Antigravity and Claude Code. Existing custom Gemini CLI profiles remain readable through the legacy adapter. There is no automatic API-key fallback, account rotation or quota retry.
 
 Provider references include [Codex non-interactive execution](https://developers.openai.com/codex/noninteractive), [Windows sandbox support](https://developers.openai.com/codex/windows), [Codex MCP](https://developers.openai.com/codex/mcp), [Antigravity headless mode](https://antigravity.google/docs/cli/headless/), [Antigravity permissions](https://antigravity.google/docs/cli-permissions/) and [model selection in Antigravity](https://antigravity.google/docs/models/).
 

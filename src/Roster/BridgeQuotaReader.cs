@@ -91,7 +91,7 @@ namespace CodexAccountSwitcher
 
         internal static Task<string> RoutingAsync(string command, string input, CancellationToken token)
         {
-            if (command != "routing" && command != "save-routing" && command != "budget-status" && command != "budget-wake" && command != "budget-wake-rest" && command != "budget-ack" && command != "budget-allow") throw new ArgumentException("Invalid command");
+            if (command != "auth claude --provider claude" && command != "add-agent claude claude" && command != "routing" && command != "save-routing" && command != "budget-status" && command != "budget-wake" && command != "budget-wake-rest" && command != "budget-ack" && command != "budget-allow") throw new ArgumentException("Invalid command");
             return Task.Run(() => Read(command, input, token), token);
         }
 
@@ -115,6 +115,19 @@ namespace CodexAccountSwitcher
                     RedirectStandardInput = input != null, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
                     StandardErrorEncoding = Encoding.UTF8
                 };
+                if (command == "auth claude --provider claude")
+                {
+                    // Let the official login own its terminal and browser flow.
+                    start.CreateNoWindow = false;
+                    start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = false;
+                    start.StandardOutputEncoding = start.StandardErrorEncoding = null;
+                    using (var login = Process.Start(start))
+                    {
+                        if (login == null) return null;
+                        login.WaitForExit();
+                        return login.ExitCode == 0 ? "ok" : null;
+                    }
+                }
                 using (var process = new Process { StartInfo = start })
                 {
                     if (!process.Start()) return null;

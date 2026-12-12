@@ -30,9 +30,9 @@ def redact(value):
 
 
 def private_file(path):
-    return any(part.lower() in {".git", ".codex", ".gemini", ".ssh", ".aws", ".gnupg", ".env",
+    return any(part.lower() in {".git", ".codex", ".gemini", ".claude", ".claude.json", ".credentials.json", ".ssh", ".aws", ".gnupg", ".env",
                                 ".npmrc", ".netrc", ".git-credentials", "auth.json", "credentials.json",
                                 "accounts.json", "id_rsa", "id_ed25519"}
-               or part.lower().startswith((".env.", "oauth_creds", "credentials.", "tokens."))
+               or part.lower().startswith((".claude.json.", ".credentials.json.", ".env.", "oauth_creds", "credentials.", "tokens."))
                or part.lower().endswith((".pem", ".key", ".pfx", ".p12", ".dpapi"))
                for part in path.parts)

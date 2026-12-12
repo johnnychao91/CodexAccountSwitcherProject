@@ -4,7 +4,7 @@ Windows 原生、繁體中文的本機帳號管理小工具。使用 Windows 10 
 
 ## 選用的本機 AI 委派
 
-主要 Codex 可以透過 MCP 將工作交給獨立的 Codex 帳號、Antigravity（含 Gemini 模型），並在同一個對話取回結果。這是獨立的 Python 工具。原有的 Roster 桌面程式與帳號切換流程不需要安裝它。請參閱[安裝、登入與驗證指南](docs/local-ai-bridge.md)。
+主要 Codex 可以透過 MCP 將工作交給獨立的 Codex 帳號、Antigravity（含 Gemini 模型）或[原生 Claude Code](docs/local-ai-bridge.md#native-claude-code)，並在同一個對話取回結果。這是獨立的 Python 工具。原有的 Roster 桌面程式與帳號切換流程不需要安裝它。請參閱[安裝、登入與驗證指南](docs/local-ai-bridge.md)。
 
 ## 新電腦開始使用
 

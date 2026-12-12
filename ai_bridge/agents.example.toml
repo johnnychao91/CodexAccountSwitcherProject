@@ -16,3 +16,12 @@ enabled = true
 max_concurrent = 1
 timeout = 600
 modes = ["read_only"]
+
+[[agents]]
+id = "claude"
+display_name = "Claude Code"
+provider = "claude"
+enabled = true
+max_concurrent = 1
+timeout = 600
+modes = ["read_only"]

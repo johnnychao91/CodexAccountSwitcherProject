@@ -38,7 +38,7 @@ def _overlap(a: Path, b: Path) -> bool:
 def config_root() -> Path:
     default = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "AI Bridge"
     root = Path(os.environ.get("AI_BRIDGE_HOME", str(default))).expanduser().resolve()
-    protected = [REPO, Path.home() / ".codex", Path.home() / ".gemini"]
+    protected = [REPO, Path.home() / ".codex", Path.home() / ".gemini", Path.home() / ".claude"]
     if os.environ.get("CODEX_HOME"):
         protected.append(Path(os.environ["CODEX_HOME"]).expanduser())
     if any(_overlap(root, p) for p in protected) or any((p / ".git").exists() for p in (root, *root.parents)):
@@ -81,7 +81,7 @@ def worktree_root() -> Path:
     if not isinstance(raw, str) or not Path(raw).expanduser().is_absolute():
         raise ValueError("worktree_root must be an absolute directory")
     directory = Path(raw).expanduser().resolve()
-    if (any(_overlap(directory, p) for p in (root, REPO, Path.home() / ".codex", Path.home() / ".gemini",
+    if (any(_overlap(directory, p) for p in (root, REPO, Path.home() / ".codex", Path.home() / ".gemini", Path.home() / ".claude",
                                              Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))))
             or any((p / ".git").exists() for p in (directory, *directory.parents))):
         raise ValueError("Choose a separate worktree root outside repositories and private state")
@@ -103,7 +103,7 @@ def native_tool(name: str) -> str | None:
 
 
 def _resolve_executable(provider: str, explicit: str | None = None) -> str | None:
-    name = {"codex": "codex", "gemini": "gemini", "antigravity": "agy"}.get(provider)
+    name = {"codex": "codex", "gemini": "gemini", "antigravity": "agy", "claude": "claude"}.get(provider)
     if not name:
         raise ValueError(f"Unsupported provider: {provider}")
     candidates: list[Path] = []
@@ -130,6 +130,10 @@ def _resolve_executable(provider: str, explicit: str | None = None) -> str | Non
                                       if Path(p.strip()).parent.name.lower() == "resources")
                 except (OSError, subprocess.TimeoutExpired):
                     pass
+        if provider == "claude":
+            candidates.append(Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude"))
+            if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+                candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Microsoft/WinGet/Links/claude.exe")
         found = native_tool(name)
         if found:
             candidates.append(Path(found))
@@ -152,7 +156,13 @@ def find_executable(provider: str, explicit: str | None = None) -> str | None:
 
 @lru_cache(maxsize=32)
 def _find_default(provider, window, path, home, local, roaming):
-    return _resolve_executable(provider)
+    try:
+        return _resolve_executable(provider)
+    except OSError:
+        if provider != "claude":
+            raise
+        # Optional installations may point to an inaccessible WinGet link.
+        return None
 
 
 def _profile(id: str, raw: str | None = None) -> Path:
@@ -163,7 +173,7 @@ def _profile(id: str, raw: str | None = None) -> Path:
     path = Path(raw).expanduser().resolve() if raw else (base / id).resolve()
     if path == base or base not in path.parents:
         raise ValueError(f"Profile for {id} must be inside the private profiles directory")
-    protected_paths = [Path.home() / ".codex", Path.home() / ".gemini", REPO]
+    protected_paths = [Path.home() / ".codex", Path.home() / ".gemini", Path.home() / ".claude", REPO]
     if os.environ.get("CODEX_HOME"):
         protected_paths.append(Path(os.environ["CODEX_HOME"]).expanduser())
     for protected in protected_paths:
@@ -260,6 +270,11 @@ def agent_env(agent: Agent) -> dict[str, str]:
         env["CODEX_HOME"] = str(profile)
     elif agent.provider == "gemini" and profile is not None:
         env["GEMINI_CLI_HOME"] = str(profile)
+    elif agent.provider == "claude":
+        if profile:
+            env["CLAUDE_CONFIG_DIR"] = str(profile / ".claude")
+        env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+        env["DISABLE_AUTOUPDATER"] = "1"
     elif agent.provider not in {"antigravity", "gemini"}:
         raise ValueError(f"Unsupported provider: {agent.provider}")
     return env
@@ -278,6 +293,8 @@ def authenticate(agent: Agent) -> int:
             if not node:
                 raise FileNotFoundError("Node.js is required to run Gemini CLI")
             command.insert(0, node)
+    elif agent.provider == "claude":
+        command = [agent.executable, "auth", "login"]
     elif agent.provider == "antigravity":
         command = [agent.executable]
     else:
@@ -294,7 +311,8 @@ def add_agent(id: str, provider: str, executable: str | None = None) -> Agent:
     if id in load_agents():
         raise ValueError("Agent already exists")
     _resolve_executable(provider, executable)
-    lines = ["", "[[agents]]", f"id = {json.dumps(id)}", f"display_name = {json.dumps(id)}",
+    display = "Claude Code" if provider == "claude" and id == "claude" else id
+    lines = ["", "[[agents]]", f"id = {json.dumps(id)}", f"display_name = {json.dumps(display)}",
              f"provider = {json.dumps(provider)}", "enabled = true", "max_concurrent = 1",
              "timeout = 600", 'modes = ["read_only"]']
     if executable:

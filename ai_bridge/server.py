@@ -10,7 +10,7 @@ S = {"type": "string"}
 MODE = {"type": "string", "enum": ["read_only", "workspace_write"]}
 TASK = {"task_id": S}
 TOOLS = {
-    "route_task": ("Use Roster for new image generation and GPT delegation. Omit target for saved preferences. "
+    "route_task": ("Use Roster for new image generation and text delegation (kind gpt, e.g. claude:sonnet for native Claude Code with explicit context_files). Omit target for saved preferences. "
                    "For text tasks (kind=gpt), set task_fit=opus_preferred when the primary orchestrator judges "
                    "Opus preferable for this task, e.g. nuanced design review or synthesis of conflicting evidence. "
                    "Use large_frontend for substantial multi-page or cross-component frontend work. "

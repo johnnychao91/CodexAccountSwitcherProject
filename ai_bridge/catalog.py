@@ -8,7 +8,7 @@ import tempfile
 from .codex_quota import codex_quota
 from .process_manager import run_process
 from .profile_manager import agent_env
-from .providers import command_env, inspect_agent, validate_workspace
+from .providers import claude, command_env, inspect_agent, validate_workspace
 from .quota import google_quota
 
 AGY_TEXT_TARGETS = (
@@ -93,7 +93,30 @@ def _windows(rows, provider, pool="claude_gpt"):
     return windows
 
 
+def claude_note(probe):
+    if not probe.get("available") and not probe.get("version"):
+        return "找不到 Claude Code，請安裝官方原生 CLI。"
+    if probe.get("authentication") != "authenticated":
+        return "請執行 claude auth login，再用 claude auth status 確認訂閱登入。"
+    if "read_only" not in probe.get("modes", []):
+        return "無法確認唯讀選項，請更新 Claude Code 並檢查管理設定。"
+    return "已登入，僅限文字。模型權限依訂閱而定，CLI 不提供剩餘額度。"
+
+
 async def _one(agent):
+    if agent.provider == "claude":
+        enabled = agent.enabled and "read_only" in agent.modes
+        try:
+            probe = await inspect_agent(agent) if enabled else {}
+        except (OSError, ValueError, RuntimeError):
+            probe = {}
+        ready = bool(probe.get("available") and probe.get("authentication") == "authenticated"
+                     and "read_only" in probe.get("modes", []))
+        note = claude_note(probe) if enabled else "已停用或未開放唯讀工作。"
+        models = {name: name for name in claude.MODELS}
+        sources = [{"Id": agent.id + ":" + name, "Name": agent.display_name + " " + name.title(),
+                    "Available": ready, "TargetOnly": True, "Note": note} for name in models]
+        return sources, None, models, {}, {}, None
     kinds = [("gpt", " GPT")]
     if agent.provider == "antigravity":
         kinds.extend(AGY_TEXT_TARGETS)
@@ -138,7 +161,7 @@ async def _one(agent):
 
 
 async def discover(agents):
-    selected = [agent for agent in agents.values() if agent.provider in {"codex", "antigravity"}]
+    selected = [agent for agent in agents.values() if agent.provider in {"codex", "antigravity", "claude"}]
     results = await asyncio.gather(*(_one(agent) for agent in selected))
     catalog = {"ImageOptions": [{"Id": "primary:image", "Name": "Codex 內建生圖", "Available": True,
                                  "Note": "使用目前主控的生圖工具，未指定固定版本。"}],

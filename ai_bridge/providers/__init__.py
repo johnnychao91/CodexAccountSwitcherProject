@@ -8,10 +8,10 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import antigravity, codex, gemini
+from . import antigravity, claude, codex, gemini
 
 
-_PROVIDERS = {"codex": codex, "antigravity": antigravity, "gemini": gemini}
+_PROVIDERS = {"claude": claude, "codex": codex, "antigravity": antigravity, "gemini": gemini}
 _SESSION = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", re.I)
 _VERSION = re.compile(r"\b(\d+)\.(\d+)\.(\d+)(?:[-+][\w.-]+)?\b")
 
@@ -51,7 +51,8 @@ def command_env(agent, mode: str, env: dict[str, str]) -> dict[str, str]:
     if mode not in _PROVIDERS[agent.provider].MODES:
         raise ValueError(f"{agent.provider} does not support {mode}")
     env = {key: value for key, value in env.items()
-           if key.upper() not in {"OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL",
+           if not key.upper().startswith(("ANTHROPIC_", "CLAUDE_CODE_OAUTH_TOKEN"))
+           and key.upper() not in {"OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL",
                                   "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
                                   "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_VERTEX_BASE_URL",
                                   "GOOGLE_GEMINI_BASE_URL", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID",
@@ -109,6 +110,8 @@ async def inspect_agent(agent) -> dict:
             reason = str(error)
         if agent.provider == "codex" and reason is None:
             checks += [executable + ["exec", "resume", "--help"], executable + codex.LOGIN_STATUS]
+        if adapter is claude and reason is None:
+            checks.append(executable + claude.LOGIN_STATUS)
         (version_code, version_text), (help_code, help_text), *additional = await asyncio.gather(
             *(_probe(command, env, cwd) for command in checks))
     version = _VERSION.search(version_text) if version_code == 0 else None
@@ -117,13 +120,16 @@ async def inspect_agent(agent) -> dict:
 
     result.update(available=True, version=version.group())
     if additional:
-        result["authentication"] = codex.authentication(*additional[-1])
+        result["authentication"] = adapter.authentication(*additional[-1])
     if reason:
         return {**result, "reason": reason}
     if help_code != 0 or not adapter.supports(version.groups(), help_text):
         return {**result, "reason": "This CLI version cannot enforce the required bridge options"}
+    if adapter is claude and result["authentication"] != "authenticated":
+        result["available"] = False
+        return {**result, "reason": "Sign in to Claude Code via claude auth login and check claude auth status"}
     result["modes"] = list(adapter.MODES)
-    if additional:
+    if adapter is codex:
         resume_code, resume_help = additional[0]
         result["resume"] = resume_code == 0 and all(option in resume_help for option in codex.RESUME_FLAGS)
     else:
@@ -139,10 +145,12 @@ def parse_result(provider: str, stdout: str, stderr: str, code: int) -> dict:
     if code == 0 and not provider_error and response:
         return result
 
+    if provider == "claude":
+        result.update(final_response=None, session_id=None)
     diagnostic = f"{provider_error or ''}\n{stderr}".lower()
-    if re.search(r"\b429\b|rate[ _-]?limit|usage[ _-]?limit|resource_exhausted|quota|credits exhausted", diagnostic):
+    if re.search(r"\b429\b|rate[ _-]?limit|usage[ _-]?limit|hit your limit|credit balance is too low|resource_exhausted|quota|credits exhausted", diagnostic):
         kind, message = "rate_limited", "The provider reported a quota or rate limit"
-    elif re.search(r"\b401\b|unauthenticated|authentication.{0,20}required|not logged in|no credentials|"
+    elif re.search(r"\b401\b|unauthenticated|invalid api key|please run /login|authentication.{0,20}required|not logged in|no credentials|"
                    r"(?:please |must )sign in|(?:please |must )log in|invalid_grant|token expired|"
                    r"select an auth method|oauth.*(?:failed|expired)|auth.*missing", diagnostic):
         kind, message = "authentication_required", "Sign in with this provider's CLI before retrying"

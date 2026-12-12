@@ -52,11 +52,15 @@ async def quota_cards(*, overview=False):
     from .quota import google_quota
 
     async def read(agent):
-        name = {"codex": "Codex", "antigravity": "Google", "gemini": "Gemini CLI"}[agent.provider]
+        name = {"codex": "Codex", "antigravity": "Google", "gemini": "Gemini CLI", "claude": "Claude Code"}[agent.provider]
         card = {"Name": agent.display_name, "Source": name + " · " + agent.id, "Note": "", "Lines": []}
         if not agent.enabled:
             return {**card, "Note": "此代理已停用"}
         try:
+            if agent.provider == "claude":
+                from .providers import inspect_agent
+                from .catalog import claude_note
+                return {**card, "Note": claude_note(await inspect_agent(agent))}
             rows = await (codex_quota(agent) if agent.provider == "codex" else google_quota(agent))
             notes = []
             for row in rows:
@@ -95,9 +99,11 @@ def main():
     sub.add_parser("quota").add_argument("--overview", action="store_true", help="Show profiles included in the Roster quota overview")
     a = sub.add_parser("add-agent")
     a.add_argument("id")
-    a.add_argument("provider", choices=["codex", "gemini", "antigravity"])
+    a.add_argument("provider", choices=["claude", "codex", "gemini", "antigravity"])
     a.add_argument("--executable")
-    sub.add_parser("auth").add_argument("agent_id")
+    a = sub.add_parser("auth")
+    a.add_argument("agent_id")
+    a.add_argument("--provider", help="Only sign in if the configured provider matches")
     a = sub.add_parser("run")
     a.add_argument("agent_id")
     a.add_argument("prompt")
@@ -139,7 +145,10 @@ def main():
         if cmd == "add-agent":
             return {"agent_id": add_agent(args.id, args.provider, args.executable).id}
         if cmd == "auth":
-            return authenticate(load_agents()[args.agent_id])
+            agent = load_agents()[args.agent_id]
+            if args.provider and agent.provider != args.provider:
+                raise ValueError("The requested login provider changed")
+            return authenticate(agent)
         if cmd == "worker":
             return await worker()
         if cmd == "serve":

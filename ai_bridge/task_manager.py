@@ -152,7 +152,7 @@ class Manager:
             raise ValueError("working_directory must be an existing absolute directory")
         p = p.resolve()
         protected = [self.root, Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")).resolve(),
-                     (Path.home() / ".gemini").resolve()]
+                     (Path.home() / ".gemini").resolve(), (Path.home() / ".claude").resolve()]
         if any(p.is_relative_to(x) or x.is_relative_to(p) for x in protected):
             raise ValueError("Working directory overlaps private provider or bridge state")
         if timeout is None:
@@ -240,6 +240,8 @@ class Manager:
 
 
 def require_mode(agent, info, mode, session):
+    if agent.provider == "claude" and (info.get("version") or info["available"]) and info["authentication"] != "authenticated":
+        raise ValueError("Authentication required for Claude Code. Run claude auth login")
     if not agent.enabled or not info["available"]:
         raise ValueError("Provider unavailable: " + str(info.get("reason") or info.get("error") or agent.id))
     if mode not in agent.modes or mode not in info["modes"]:
@@ -259,7 +261,10 @@ async def execute(store, root, ident, req):
             raise ValueError("Agent configuration changed after submission")
         if req.get("routed_model"):
             model = req["routed_model"]
-            if agent.provider != "antigravity" or not (model.startswith("gpt-") or model in (
+            if agent.provider == "claude":
+                if model not in providers.claude.MODELS:
+                    raise ValueError("Invalid routed Claude Code model")
+            elif agent.provider != "antigravity" or not (model.startswith("gpt-") or model in (
                     "claude-opus-5-5-medium", "claude-sonnet-5-5-medium", "gemini-pro-orchestrator",
                     providers.antigravity.NEON_ORCHESTRATOR)):
                 raise ValueError("Invalid routed Antigravity model")
@@ -276,6 +281,14 @@ async def execute(store, root, ident, req):
         cwd = Path(ws["cwd"]).resolve()
         providers.validate_workspace(agent, cwd)
         prompt = context(req["prompt"], req["context_files"], cwd)
+        if agent.provider == "claude":
+            # Keep project settings and CLAUDE.md imports out of Claude's startup.
+            # A stable directory lets the CLI find the same session on resume.
+            key = hashlib.sha256(str(cwd).encode()).hexdigest()
+            cwd = root / ("claude-text-" + key)
+            cwd.mkdir(mode=0o700, exist_ok=True)
+            if cwd.resolve() != cwd:
+                raise ValueError("Linked Claude working directory")
         phase = "execution"
         if req.get("routed_profile"):
             from .roles import profile_id
