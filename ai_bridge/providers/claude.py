@@ -67,5 +67,9 @@ def parse(stdout):
         return None, None, None
     response = text_field(event.get("result"))
     if event.get("subtype") != "success" or event.get("is_error"):
-        return None, None, response or event.get("errors") or event.get("subtype") or "Claude failed"
+        # A generic result can accompany a more specific login or quota error.
+        detail = response or event.get("subtype") or "Claude failed"
+        if event.get("errors"):
+            detail = f"{detail} {event['errors']}"
+        return None, None, detail
     return response, text_field(event.get("session_id")), None

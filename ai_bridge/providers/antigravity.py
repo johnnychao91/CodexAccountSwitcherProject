@@ -106,5 +106,6 @@ def parse(stdout):
     if not isinstance(result, dict):
         return None, None, None
     status = result.get("status")
-    error = result.get("error") or (status if status != "SUCCESS" else None)
-    return text_field(result.get("response")), text_field(result.get("conversation_id")), error
+    if status != "SUCCESS" or result.get("error"):
+        return None, None, result.get("error") or status
+    return text_field(result.get("response")), text_field(result.get("conversation_id")), None

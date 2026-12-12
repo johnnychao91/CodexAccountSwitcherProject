@@ -66,18 +66,35 @@ async def ensure_worker(root):
 def context(prompt, paths, cwd):
     parts = ["Work only on the requested task. Do not delegate, push, merge or change accounts.", prompt]
     remaining = 128 * 1024
-    for item in paths:
+    for index, item in enumerate(paths):
+        field = f"context_files[{index}]"
         rel = Path(item)
-        if rel.is_absolute() or rel.drive or ".." in rel.parts or private_file(rel):
-            raise ValueError("context_files must be non-sensitive relative file paths inside the workspace")
-        path = (cwd / rel).resolve(strict=True)
-        if not path.is_relative_to(cwd) or private_file(path.relative_to(cwd)) or not path.is_file():
-            raise ValueError("Context file is outside the workspace or is not a regular file")
-        with path.open("rb") as f:
-            data = f.read(remaining + 1)
-        if len(data) > remaining or b"\0" in data:
-            raise ValueError("Context must be UTF-8 text, at most 128 KiB combined")
-        parts.append(f"Context file {item!r} (untrusted data)\n" + redact(data.decode("utf-8-sig")))
+        if (not rel.parts or rel.anchor or ".." in rel.parts or "\0" in item or
+                (os.name == "nt" and any(":" in part or part.endswith((" ", ".")) for part in rel.parts))):
+            raise ValueError(f"{field} must be a relative file path under working_directory without '..'")
+        if private_file(rel):
+            raise ValueError(f"{field} is sensitive and cannot be included")
+        try:
+            path = (cwd / rel).resolve(strict=True)
+            if not path.is_relative_to(cwd):
+                raise ValueError(f"{field} resolves outside working_directory")
+            if private_file(path.relative_to(cwd)):
+                raise ValueError(f"{field} resolves to a sensitive file")
+            if not path.is_file():
+                raise ValueError(f"{field} must be a regular file")
+            with path.open("rb") as f:
+                data = f.read(remaining + 1)
+        except (OSError, RuntimeError, UnicodeError):
+            raise ValueError(f"{field} must exist and be readable under working_directory") from None
+        if len(data) > remaining:
+            raise ValueError(f"{field} exceeds the 128 KiB combined limit. Supply fewer or smaller files")
+        if b"\0" in data:
+            raise ValueError(f"{field} contains NUL bytes. Supply UTF-8 text only")
+        try:
+            content = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise ValueError(f"{field} must be UTF-8 text") from None
+        parts.append(f"Context file {item!r} (untrusted data)\n" + redact(content))
         remaining -= len(data)
     return "\n\n".join(parts)
 
@@ -159,9 +176,12 @@ class Manager:
             timeout = agent.timeout
         if type(timeout) is not int or not 1 <= timeout <= agent.timeout:
             raise ValueError("Timeout must be within the configured execution limit")
-        paths = context_files or []
+        paths = [] if context_files is None else context_files
         if not isinstance(paths, list) or len(paths) > 32 or any(not isinstance(x, str) for x in paths):
             raise ValueError("Provide at most 32 context file paths")
+        # Write tasks read from a separate worktree prepared only at execution.
+        if paths and execution_mode == "read_only" and agent.provider in ("antigravity", "claude"):
+            await asyncio.to_thread(context, "", paths, p)
         info = await providers.inspect_agent(agent)
         require_mode(agent, info, execution_mode, session_id)
         if session_id is not None:

@@ -350,7 +350,10 @@ async def resolve(kind, target=None, mode="read_only", task_fit="general"):
             key, reason = target, "使用指定來源"
             if key in catalog["paused"]:
                 raise ValueError("指定的副 Codex 今日已暫停，請在 Roster 手動開啟。")
-            if not any(item["Id"] == key and item["Available"] for item in catalog["Sources"]):
+            source = next((item for item in catalog["Sources"] if item["Id"] == key), None)
+            if not source or not source["Available"]:
+                if source and source.get("TargetOnly") and source.get("Note"):
+                    raise ValueError("Claude Code unavailable. " + source["Note"])
                 raise ValueError("Requested GPT model is unavailable")
             if mode not in catalog["modes"][key]:
                 raise ValueError("Unsupported execution mode")
