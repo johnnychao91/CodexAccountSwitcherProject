@@ -1,5 +1,6 @@
 # Build output and local investigation artifacts
 /dist/
+.wrangler/
 /dist-*/
 /release/
 /legacy/

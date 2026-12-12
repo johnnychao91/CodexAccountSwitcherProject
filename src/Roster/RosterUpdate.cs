@@ -212,7 +212,10 @@ namespace CodexAccountSwitcher
 
         internal static readonly string[] Required = {
             "CodexRoster.exe", "CodexRoster.exe.config", "bridge_cli.py", "ai_bridge/__init__.py", "ai_bridge/cli.py",
-            "Install.ps1", "Start.cmd", "ManagedBridge.exe", "ManagedBridge.exe.config", "DesktopRuntimeHost.exe",
+            "Setup-Roster.cmd", "RosterVersion.txt", "pyproject.toml", "docs/roster-setup.md",
+            "ai_bridge/setup.py", "ai_bridge/agents.example.toml", "ai_bridge/server.py",
+            "ai_bridge/providers/__init__.py", "ai_bridge/providers/gemini-settings.json",
+            "ManagedBridge.exe", "ManagedBridge.exe.config", "DesktopRuntimeHost.exe",
             "DesktopRuntimeHost.exe.config", "DesktopAppRelay.exe", "DesktopAppRelay.exe.config", "desktop-start.ps1",
             "codex-account-switcher-vscode.vsix"
         };

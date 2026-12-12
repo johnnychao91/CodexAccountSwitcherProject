@@ -24,7 +24,7 @@ namespace CodexAccountSwitcher
             {
                 foreach (string file in RosterUpdate.Required)
                 {
-                    if (incomplete && file == "bridge_cli.py") continue;
+                    if (incomplete && file == "Setup-Roster.cmd") continue;
                     using (var entry = zip.CreateEntry(file).Open()) entry.WriteByte(42);
                 }
                 if (extra != null)

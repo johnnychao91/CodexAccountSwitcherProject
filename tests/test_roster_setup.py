@@ -33,7 +33,7 @@ class SetupTests(unittest.TestCase):
     def test_repeat_and_layout(self):
         self.agents.write_bytes(b"# retain\n")
         self.assertEqual(setup.initialize().read_bytes(), b"# retain\n")
-        dev = self.root / "release/v1.6.40/CodexRoster.exe"
+        dev = self.root / "release/v1.7.0/CodexRoster.exe"
         dev.parent.mkdir(parents=True)
         dev.touch()
         self.assertEqual(setup.roster_exe(self.root), dev)

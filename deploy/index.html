@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="下載 Windows 版 Codex Roster，在本機管理 Codex 帳號、查看額度與切換帳號。">
+<title>下載 Codex Roster ｜ Windows x64</title>
+<link rel="icon" href="/RosterIcon.ico">
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#f5f7fa; color:#13283b; font:16px/1.75 "Segoe UI","Microsoft JhengHei",sans-serif }
+main { max-width:1040px; margin:auto; padding:0 32px }
+header,footer { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:26px 0 }
+strong { display:flex; align-items:center; gap:10px; font-size:19px; letter-spacing:-.4px }
+small,footer { color:#526578; font-size:14px }
+article { position:relative; isolation:isolate; overflow:hidden; padding:clamp(24px,6vw,64px); background:radial-gradient(circle at 82% 30%,#22556a,transparent 44%),#102538; border-radius:26px; color:white; box-shadow:0 14px 32px #17375214 }
+.emblem { position:absolute; z-index:-1; top:35%; right:17%; transform:translate(50%,-50%); width:20%; aspect-ratio:1; display:grid; place-items:center; border:1px solid #ffffff30; border-radius:50%; box-shadow:0 0 0 40px #74dcd60a,0 0 0 41px #ffffff14,0 0 0 84px #74dcd606,0 0 0 85px #ffffff10 }
+.emblem img { width:68%; filter:drop-shadow(0 14px 14px #09182977) }
+.tag { color:#8be7d1; font-size:14px; font-weight:600; letter-spacing:1px }
+h1 { font-size:clamp(32px,6vw,60px); letter-spacing:-.045em; line-height:1.2; margin:12px 0 }
+p { margin:0; color:#506377 }
+article p { color:#d3e3ef; max-width:62%; font-size:18px }
+a { display:inline-flex; align-items:center; gap:16px; margin:28px 14px 0 0; padding:12px 24px; border-radius:11px; color:#0b3135; background:#89ebce; text-decoration:none; font-weight:700 }
+a:hover { background:#b2ffe7 }
+a:focus-visible { outline:3px solid white; outline-offset:5px }
+aside { border-top:1px solid #ffffff30; margin-top:32px; padding-top:18px; color:#bdd1de; font-size:13px }
+code { color:white; user-select:all; overflow-wrap:anywhere; margin-left:12px; font:14px/1.65 Consolas,monospace }
+h2 { font-size:24px; margin:36px 0 16px }
+ol { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; padding:0; list-style:none }
+li { padding:24px; background:white; border:1px solid #dde5ec; border-radius:16px; overflow-wrap:anywhere }
+b { color:#087465; font:600 14px Consolas,monospace }
+h3 { margin:8px 0; font-size:18px }
+@media(max-width:760px) {
+ main { padding:0 16px }
+ header { padding:18px 0 }
+ .emblem { display:none }
+ article p { max-width:none; font-size:16px }
+ code { display:block; margin:6px 0 0 }
+ ol { grid-template-columns:1fr }
+ li { padding:20px }
+ header small { display:none }
+}
+</style>
+</head>
+<body>
+<main>
+<header><strong><img src="/RosterIcon.ico" width="38" height="38" alt="">Codex Roster</strong><small>Windows 下載中心</small></header>
+<article>
+<div class="emblem"><img src="/RosterIcon.ico" alt=""></div>
+<div class="tag">Windows 10 / 11 x64　·　v@VERSION@</div>
+<h1>Codex Roster</h1>
+<p>集中查看每個 Codex 帳號的剩餘額度，在本機管理與切換帳號。</p>
+<a href="/CodexRoster-@VERSION@.zip" download><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>下載 Windows 版</a>
+<span>ZIP · @SIZE@</span>
+<aside>SHA-256 <code>@SHA256@</code></aside>
+</article>
+<h2>第一次使用或換新電腦</h2>
+<ol>
+<li><b>01</b><h3>準備環境</h3><p>安裝 Codex 桌面版，確認有 .NET Framework 4.8 和 Python 3.11 以上 x64。安裝 Python 時勾選加入 PATH。</p></li>
+<li><b>02</b><h3>解壓縮並登入</h3><p>完整解壓縮到固定資料夾，雙擊 <em>Setup-Roster.cmd</em>，按 Enter 開啟。換機請重新登入並加入帳號，勿搬移登入檔。</p></li>
+<li><b>03</b><h3>在程式內更新</h3><p>保留解壓縮的資料夾，平日開啟 CodexRoster.exe。按「檢查更新」並確認，程式會驗證下載內容後重新啟動。</p></li>
+</ol>
+<footer>Codex Roster <span>繁體中文 · Windows x64</span></footer>
+</main>
+</body>
+</html>

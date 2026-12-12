@@ -1,18 +1,26 @@
 # Codex Roster
 
-Windows 原生、繁體中文的本機帳號管理小工具。使用 Windows 10 / 11 x64 與 .NET Framework 4.8，無須安裝 Python、Node.js 或額外套件。從 GitHub 取得原始碼後，雙擊根目錄的「Codex帳號切換器.cmd」即可開啟；若缺少執行檔或設定檔，啟動器會先自動建置。也可手動執行 `powershell -ExecutionPolicy Bypass -File .\build.ps1`，再開啟 `release\v1.6.39\CodexRoster.exe`。
+在 Windows 10 / 11 x64 管理本機 Codex 帳號、查看額度與切換帳號。介面使用繁體中文。
+
+## 下載與換機
+
+1. 準備 .NET Framework 4.8、Python 3.11 以上 x64 和官方 Codex 桌面 App。從 [Codex Roster 下載頁](https://codexroster.tolanir.com/) 取得可攜版 ZIP。
+2. 完整解壓縮到固定資料夾，雙擊 **Setup-Roster.cmd**，按 Enter 開啟 Roster。免建 .venv。換機請重新登入並加入帳號，勿複製舊機的加密帳號庫或登入檔。
+3. 以後直接開啟同一資料夾的 CodexRoster.exe，按「檢查更新」確認安裝。請保留原資料夾。詳見[首次使用與換機](docs/roster-setup.md)。
+
+## 從原始碼啟動
+
+取得原始碼後雙擊「Codex帳號切換器.cmd」即可自動建置，單用桌面帳號切換無需 Python。也可執行 `powershell -ExecutionPolicy Bypass -File .\build.ps1`，再開啟 `release\v1.7.0\CodexRoster.exe`。發行維護請見[更新契約](docs/roster-update.md)。
 
 ## 選用的本機 AI 委派
 
 主要 Codex 可以透過 MCP 將工作交給獨立的 Codex 帳號、Antigravity（含 Gemini 模型）或[原生 Claude Code](docs/local-ai-bridge.md#native-claude-code)，並在同一個對話取回結果。這是獨立的 Python 工具。原有的 Roster 桌面程式與帳號切換流程不需要安裝它。請參閱[安裝、登入與驗證指南](docs/local-ai-bridge.md)。
 
-## 新電腦開始使用
-
-1. 使用 Windows 10 / 11 x64、.NET Framework 4.8，並先安裝官方 Codex 桌面 App。
-2. `git clone` 此專案後，雙擊 `Codex帳號切換器.cmd`。第一次會自動建置；不需要安裝 Visual Studio、Node.js 或 Python，也不用填寫本機路徑。
-3. 在新電腦重新登入並加入帳號。本機加密帳號庫不會隨 Git 複製，也不能直接從另一台電腦搬過來。
-
 開啟 Roster 時，桌面控制會自動嘗試接管 Codex。要依額度切換帳號，可勾選「自動切換帳號」。「進階選項」提供自動續跑、工作狀態與 VS Code 整合。
+
+## v1.7.0
+
+- 新增 Windows 可攜版、首次設定及簽章驗證更新。可攜版註冊的 MCP 下次啟動會跟隨已安裝的新版。
 
 ## v1.6.39
 
@@ -132,7 +140,7 @@ Windows 原生、繁體中文的本機帳號管理小工具。使用 Windows 10 
 
 ```powershell
 $zip = Join-Path (Get-Location) 'codex-history-restore.zip'
-$result = Start-Process .\release\v1.6.39\CodexRoster.exe -ArgumentList '--export-history', 'latest', ('"' + $zip + '"') -WindowStyle Hidden -Wait -PassThru
+$result = Start-Process .\release\v1.7.0\CodexRoster.exe -ArgumentList '--export-history', 'latest', ('"' + $zip + '"') -WindowStyle Hidden -Wait -PassThru
 $result.ExitCode
 ```
 
@@ -418,7 +426,7 @@ v1.3.1 期間的桌面研究原型曾使用真正 App 通過「閒置查詢 → 
 
 此整合可選用，限本機 Windows 原生 Codex 後端；不支援 Remote / WSL 視窗。安裝擴充套件本身不會啟用控制。
 
-1. 在 Roster 展開「進階選項」，選「VS Code 整合…」中的「開啟整合安裝檔位置」，或找到 `release\v1.6.39\codex-account-switcher-vscode.vsix`。
+1. 在 Roster 展開「進階選項」，選「VS Code 整合…」中的「開啟整合安裝檔位置」，或找到 `release\v1.7.0\codex-account-switcher-vscode.vsix`。
 2. 在 VS Code 命令選單執行 `Extensions: Install from VSIX…`，選取該檔案。
 3. 執行 `Codex Roster: Enable Experimental Integration`，選取同一發行資料夾的 `ManagedBridge.exe`，閱讀並確認實驗功能說明。
 4. 等目前工作完成後，按 `Reload Window` 重新載入該視窗。首次啟用必須重新載入，新的 Codex 後端才會由整合管理。
