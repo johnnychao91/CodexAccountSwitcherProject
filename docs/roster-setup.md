@@ -1,6 +1,6 @@
 # Windows x64 首次使用與換機
 
-1. 從 [Codex Roster 下載頁](https://codexroster.tolanir.com/) 取得完整 ZIP，解壓縮到固定資料夾，例如 `D:\我的工具\Codex Roster`。請勿直接在壓縮檔裡執行。每位 Windows 使用者各自操作，無須建立或複製 .venv。
+1. 從 [Codex Roster 下載頁](https://codexroster.tolanir.com/) 取得完整 ZIP，解壓縮到固定資料夾，例如 `%LOCALAPPDATA%\我的工具\Codex Roster`。請勿直接在壓縮檔裡執行。每位 Windows 使用者各自操作，無須建立或複製 .venv。
 2. 雙擊 **Setup-Roster.cmd**。需要 .NET Framework 4.8 和 [Python 3.11 以上 x64](https://www.python.org/downloads/windows/)。安裝 Python 時勾選 launcher 與加入 PATH，或執行 `winget install -e --id Python.Python.3.12`。裝好再雙擊。腳本先測試 py -3，再測試 python。Bridge 只用標準函式庫。
 3. 腳本自動初始化，保留既有 agents.toml。檢查畫面列出的工具。安裝 Codex 桌面版或原生 codex.exe，寫入任務另需 Git for Windows。選用 Claude Code 可執行 `winget install Anthropic.ClaudeCode`。安裝後重新開啟腳本。
 4. 按 Enter 開啟 Roster，在本機重新登入。Claude Code 可在模型路由頁新增並登入。副 Codex 請在發行資料夾開 PowerShell，依下方指令登入，在瀏覽器確認副帳號。Antigravity 使用官方 agy.exe 登入 Google。請勿搬移 DPAPI 帳戶、auth.json、私人 profiles、金鑰、工作紀錄或整個 AI Bridge 資料夾。
@@ -17,8 +17,8 @@ $python = Get-Content -Raw -Encoding UTF8 "$env:LOCALAPPDATA\CodexRoster\bridge-
 舊機按 **E** 輸入新的 JSON 完整檔名，僅複製該檔。新機按 **I** 指定檔案並輸入 YES，再重新開啟路由頁。也可明確執行以下命令，匯入指令會直接套用。
 
 ```powershell
-& $python -I .\bridge_cli.py export-routing "D:\備份\模型.json"
-& $python -I .\bridge_cli.py import-routing "D:\備份\模型.json"
+& $python -I .\bridge_cli.py export-routing ".\模型.json"
+& $python -I .\bridge_cli.py import-routing ".\模型.json"
 ```
 
 格式版本 1，最多 64 KiB、32 條規則。僅接受 Image、Rules 和內建模型識別碼，規則僅可含 Enabled、Source、Window、Operator、Percent、Target 和選用的 TaskFit。自訂代理請在新機手動重設。本機帳戶對應保留。匯出拒絕覆寫，匯入變更前會在 routing.json 旁建立唯一 .bak。還原時先關閉程式，將備份複製回原檔名。備份含本機設定，請勿上傳。

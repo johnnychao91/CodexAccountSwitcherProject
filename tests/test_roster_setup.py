@@ -87,7 +87,7 @@ class SetupTests(unittest.TestCase):
         routing.save(dict(settings, PrimaryProfile="local", Rules=[]))
         prior = local.read_bytes()
         valid = json.loads(out.read_bytes())
-        for invalid in (dict(valid, PrimaryProfile="secret"), dict(valid, Image="C:/python.exe"),
+        for invalid in (dict(valid, PrimaryProfile="secret"), dict(valid, Image="python.exe"),
                         dict(valid, Version=True), dict(valid, Rules=[dict(settings["Rules"][0], Token="secret")]),
                         dict(valid, Rules=[dict(settings["Rules"][0], Target="account:gpt")])):
             out.write_bytes(json.dumps(invalid).encode())

@@ -9,6 +9,11 @@ if ([string]::IsNullOrWhiteSpace($Destination)) {
 }
 $targetRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination).TrimEnd('\', '/')
 $files = @(
+    'Setup-Roster.cmd', 'src/Roster/RosterUpdate.cs', 'tests/suites/RosterUpdateTests.cs',
+    'ai_bridge/claude_desktop.py', 'ai_bridge/providers/claude.py', 'tests/test_bridge_claude.py',
+    'ai_bridge/registration.py', 'ai_bridge/setup.py', 'ai_bridge/portable.py', 'tests/test_roster_setup.py',
+    'docs/roster-setup.md', 'docs/roster-update.md', 'tests/test_roster_release.py',
+    'scripts/release.py', 'scripts/roster-sign.ps1', 'deploy/index.html', 'deploy/_headers', 'deploy/wrangler.jsonc',
     '.gitattributes', '.gitignore', 'src/Roster/App.config', 'src/Roster/App.cs', 'build.ps1', 'Codex帳號切換器.cmd',
     'src/Accounts/Core.cs', 'src/Desktop/DesktopLauncher.cs', 'src/Roster/MainWindow.xaml', 'src/Runtime/ProcessInspector.cs',
     'assets/codex-roster-transparent.png', 'assets/RosterIcon.ico',
@@ -77,6 +82,11 @@ if (Test-Path -LiteralPath $targetRoot) {
     throw 'Destination already exists. Choose a new directory; nothing will be overwritten.'
 }
 
+$publicKey = 'release-public-key.xml'
+$keyPath = Join-Path $sourceRoot $publicKey
+Assert-NoReparsePoints $keyPath
+if (Test-Path -LiteralPath $keyPath) { $files += $publicKey }
+
 $patterns = [ordered]@{
     'JWT' = 'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
     'OpenAI credential' = '\bsk-[A-Za-z0-9_-]{20,}\b'
@@ -106,6 +116,18 @@ foreach ($relative in $files) {
         throw "Required source file is missing: $relative"
     }
     $hashBefore = (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash
+    if ($relative -eq $publicKey) {
+        # Accept only the public XML emitted by roster-sign.ps1. Reject extra content before parsing.
+        $keyXml = [IO.File]::ReadAllText($sourceFile).Trim()
+        if ($keyXml -cnotmatch '\A<RSAKeyValue><Modulus>[A-Za-z0-9+/]+={0,2}</Modulus><Exponent>[A-Za-z0-9+/]+={0,2}</Exponent></RSAKeyValue>\z') {
+            throw 'Expected only a public RSA modulus and exponent in release-public-key.xml.'
+        }
+        $rsa = [Security.Cryptography.RSA]::Create()
+        try {
+            $rsa.FromXmlString($keyXml)
+            if ($rsa.ToXmlString($false) -cne $keyXml) { throw 'Invalid public RSA key.' }
+        } finally { $rsa.Dispose() }
+    }
     # Binary image assets are hash-verified and copied, but are not text-scanned.
     $lines = @()
     if ($relative -notin @('assets/codex-roster-transparent.png', 'assets/RosterIcon.ico')) { $lines = [IO.File]::ReadAllLines($sourceFile) }

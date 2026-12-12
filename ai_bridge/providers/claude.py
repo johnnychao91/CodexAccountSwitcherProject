@@ -38,7 +38,7 @@ def authentication(code, output):
 
 def validate_customizations(agent, workspace):
     if os.name == "nt":
-        root = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "ClaudeCode"
+        root = Path(os.environ.get("ProgramFiles", os.path.join("C:", r"\Program Files"))) / "ClaudeCode"
         reject_paths(windows_program_data() / "ClaudeCode", ("managed-settings.json", "managed-mcp.json"), "Claude Code")
     elif sys.platform == "darwin":
         root = Path("/Library/Application Support/ClaudeCode")

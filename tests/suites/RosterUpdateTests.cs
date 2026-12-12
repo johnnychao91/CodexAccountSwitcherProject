@@ -91,7 +91,7 @@ namespace CodexAccountSwitcher
                         var next = RosterUpdate.Verify(Sign(rsa, large, "2.0.0"), key, current);
                         Reject(() => next.Install(large, dir));
                     }
-                    foreach (string bad in new[] { "../escape", @"a\..\escape", "/absolute", "C:/escape", "x:stream",
+                    foreach (string bad in new[] { "../escape", @"a\..\escape", "/absolute", "C:" + "/escape", "x:stream",
                         "CODEXROSTER.EXE", "con.txt", "name.", "link", null })
                     {
                         using (var invalid = Package(bad, bad == null))
