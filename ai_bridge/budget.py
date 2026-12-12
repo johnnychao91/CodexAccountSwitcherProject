@@ -83,7 +83,48 @@ def _db():
     db.execute("""CREATE TABLE IF NOT EXISTS weekly_plan (
         account TEXT PRIMARY KEY, manual REAL, reported REAL, remaining REAL,
         five_hour INTEGER, sample_day TEXT)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS line_reset (
+        owner TEXT NOT NULL, pool TEXT NOT NULL, window TEXT NOT NULL, manual REAL NOT NULL,
+        PRIMARY KEY(owner, pool, window))""")
     return db
+
+
+def manual_resets(now=None):
+    """Read weekly_plan directly, leaving its expiry and warning reconciliation to _plan."""
+    db = _db()
+    try:
+        stamp = _time(now).timestamp()
+        db.execute("DELETE FROM line_reset WHERE manual<=?", (stamp,))
+        rows = db.execute("""SELECT owner,pool,window,manual FROM line_reset WHERE manual>?
+                          UNION ALL SELECT account,'codex','weekly',manual FROM weekly_plan WHERE manual>?""",
+                          (stamp, stamp))
+        return [{"Owner": owner, "Pool": pool, "Window": window, "ResetAt": _iso(_instant(manual))}
+                for owner, pool, window, manual in rows]
+    finally:
+        db.close()
+
+
+def set_line_reset(owner, pool, window, reset_at, now=None):
+    """Only non-budget windows. Agent owners are namespaced separately from account IDs."""
+    if not all(isinstance(k, str) and re.fullmatch(r"[A-Za-z0-9_:-]{1,100}", k)
+               for k in (owner, pool, window)):
+        return False
+    if not _identity(owner) and not re.fullmatch(r"agent:[A-Za-z0-9_-]{1,64}", owner):
+        return False
+    if _identity(owner) and pool == "codex" and window == "weekly":
+        return False
+    utc, manual = _time(now).astimezone(timezone.utc), _instant(reset_at)
+    if reset_at is not None and (not manual or not utc < manual <= utc + timedelta(days=7)):
+        return False
+    db = _db()
+    try:
+        if manual:
+            db.execute("INSERT OR REPLACE INTO line_reset VALUES(?,?,?,?)", (owner, pool, window, manual.timestamp()))
+        else:
+            db.execute("DELETE FROM line_reset WHERE owner=? AND pool=? AND window=?", (owner, pool, window))
+        return True
+    finally:
+        db.close()
 
 
 def _result(account, role, day, row=None):
@@ -133,7 +174,9 @@ def set_weekly_reset(account_id, role, day, reset_at, now=None):
 
 def _plan(account_id, role, now, *, sample=None, edit_day=None, reset_at=None):
     account = _identity(account_id)
-    _result(account, role, "")
+    unassigned = role == "unassigned" and edit_day is not None and account
+    if not unassigned:
+        _result(account, role, "")
     db = _db()
     try:
         db.execute("BEGIN IMMEDIATE")
@@ -161,6 +204,11 @@ def _plan(account_id, role, now, *, sample=None, edit_day=None, reset_at=None):
             # permission to work today independently of the reset preference.
             db.execute("""UPDATE wake_day_budget SET breached=0, paused=0, acknowledged=0,
                        remaining=NULL, threshold=NULL, days=NULL WHERE account=? AND day=?""", (account, day))
+
+        if unassigned:
+            db.commit()
+            return {"Account": account, "Day": day, "Role": role, "EffectiveReset": _iso(manual),
+                    "ResetSource": "manual" if manual else None}
 
         reported = _instant(plan["reported"])
         amount = plan["remaining"] if plan["sample_day"] == day else None

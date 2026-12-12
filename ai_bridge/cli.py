@@ -16,6 +16,7 @@ from .task_manager import Manager, ensure_worker, worker
 async def quota_cards(*, overview=False):
     from .codex_quota import codex_quota
     from .quota import google_quota
+    from .roles import profile_id
 
     async def read(agent):
         name = {"codex": "Codex", "antigravity": "Google", "gemini": "Gemini CLI", "claude": "Claude Code"}[agent.provider]
@@ -27,7 +28,12 @@ async def quota_cards(*, overview=False):
                 from .providers import inspect_agent
                 from .catalog import claude_note
                 return {**card, "Note": claude_note(await inspect_agent(agent))}
+            codex = agent.provider == "codex"
+            home = getattr(agent, "profile_directory", None)
+            owner = profile_id(home) if codex and overview else "agent:" + agent.id
             rows = await (codex_quota(agent) if agent.provider == "codex" else google_quota(agent))
+            if codex and overview and any(row.get("window") for row in rows) and (not owner or owner != profile_id(home)):
+                return {**card, "Note": "無法確認帳號，請重新整理。"}
             notes = []
             for row in rows:
                 if row["note"] and row["remaining"] is None and row["note"] not in notes:
@@ -35,16 +41,22 @@ async def quota_cards(*, overview=False):
                 if not row["label"] or (len(rows) == 1 and row["remaining"] is None and not row["reset"]):
                     continue
                 reset = row["reset"]
+                reported = None
                 if reset:
                     try:
                         instant = datetime.fromisoformat(reset).astimezone()
+                        reported = instant.isoformat() if instant.timestamp() > 0 else None
                         reset = instant.strftime("%m/%d %H:%M") if instant.timestamp() > 0 else ""
                     except ValueError:
                         reset = reset[:16]
                 label = row["label"].replace("Five Hour Limit Remaining", "5 小時").replace(
                     "Weekly Limit Remaining", "每週").replace("Gemini Models", "Gemini").replace(
                     "Claude and GPT models", "Claude 與 GPT")
-                card["Lines"].append({"Label": label, "Remaining": row["remaining"], "Reset": reset})
+                line = {"Label": label, "Remaining": row["remaining"], "Reset": reset}
+                if overview:
+                    line.update(ReportedReset=reported, Owner=owner, Agent=agent.id,
+                                Pool=row.get("pool"), Window=row.get("window"))
+                card["Lines"].append(line)
             card["Note"] = " ".join(notes)
             if agent.provider == "antigravity":
                 card["Lines"].sort(key=lambda item: (item["Label"].split(" · ")[0], "每週" in item["Label"]))
@@ -53,14 +65,14 @@ async def quota_cards(*, overview=False):
         return card
 
     agents = [a for a in load_agents().values()
-              if not (overview and a.provider == "codex" and a.id == "codex-secondary")]
+              if not (overview and a.provider == "codex" and not getattr(a, "profile_directory", None))]
     return await asyncio.gather(*(read(agent) for agent in agents))
 
 
 def main():
     p = argparse.ArgumentParser(prog="ai-bridge")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("setup", "init", "doctor", "agents", "serve", "worker", "register-mcp", "routing", "save-routing", "budget-status", "budget-wake", "budget-wake-rest", "budget-ack", "budget-allow", "budget-reset"):
+    for name in ("setup", "init", "doctor", "agents", "serve", "worker", "register-mcp", "routing", "save-routing", "quota-resets", "quota-reset", "budget-status", "budget-wake", "budget-wake-rest", "budget-ack", "budget-allow", "budget-reset"):
         sub.add_parser(name)
     sub.add_parser("quota").add_argument("--overview", action="store_true", help="Show profiles included in the Roster quota overview")
     for name in ("export-routing", "import-routing"):
@@ -99,6 +111,9 @@ def main():
         cmd = args.cmd
         if cmd == "init":
             return {"config": str(init_config())}
+        if cmd in ("quota-resets", "quota-reset"):
+            from .routing import quota_resets
+            return quota_resets() if cmd == "quota-resets" else quota_resets(json.loads(sys.stdin.buffer.read(4096)))
         if cmd in ("budget-status", "budget-wake", "budget-wake-rest"):
             from .routing import budget_status
             return await budget_status(wake=cmd != "budget-status", rested=cmd == "budget-wake-rest")

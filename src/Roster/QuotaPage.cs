@@ -14,12 +14,27 @@ namespace CodexAccountSwitcher
     public sealed class QuotaLine
     {
         public string Label { get; set; }
+        public string Owner { get; set; }
+        public string Pool { get; set; }
+        public string Window { get; set; }
+        public string Agent { get; set; }
+        public string ReportedReset { get; set; }
+        internal string Title;
+        internal DateTimeOffset? Manual;
+        public bool Editable { get { return !String.IsNullOrEmpty(Owner) && !String.IsNullOrEmpty(Pool) && !String.IsNullOrEmpty(Window); } }
         public string Reset { get; set; }
         public double? Remaining { get; set; }
         public bool Known { get { return Remaining.HasValue && Remaining >= 0 && Remaining <= 100; } }
         public double BarValue { get { return Known ? Remaining.Value : 0; } }
         public string Percent { get { return Known ? BarValue.ToString("0.##") + "%" : "未提供"; } }
-        public string ResetText { get { return String.IsNullOrWhiteSpace(Reset) ? "未提供重設時間" : Reset + " 重設"; } }
+        public string ResetText
+        {
+            get
+            {
+                if (Manual > DateTimeOffset.UtcNow) return "手動  " + Manual.Value.LocalDateTime.ToString("MM/dd HH:mm");
+                return String.IsNullOrWhiteSpace(Reset) ? "設定重置時間" : "系統  " + Reset;
+            }
+        }
         public Brush Color { get { return !Known ? RosterTheme.Muted : BarValue <= 15 ? RosterTheme.Warning : RosterTheme.Primary; } }
     }
 
@@ -34,16 +49,17 @@ namespace CodexAccountSwitcher
         internal static QuotaCard FromAccount(Account account, string status, AccountUsage usage, string note)
         {
             var lines = new List<QuotaLine>();
-            Action<string, UsageWindow> add = (label, window) =>
+            Action<string, string, UsageWindow> add = (label, period, window) =>
             {
                 if (window == null) return;
-                lines.Add(new QuotaLine { Label = label, Remaining = window.RemainingPercent,
+                lines.Add(new QuotaLine { Owner = account.Id, Pool = "codex", Window = period, Label = label,
+                    ReportedReset = window.ResetsAt.HasValue ? window.ResetsAt.Value.ToString("o") : null, Remaining = window.RemainingPercent,
                     Reset = window.ResetsAt.HasValue ? window.ResetsAt.Value.ToLocalTime().ToString("MM/dd HH:mm") : "" });
             };
             if (usage != null)
             {
-                add("5 小時", usage.FiveHour);
-                add("每週", usage.Weekly);
+                add("5 小時", "five_hour", usage.FiveHour);
+                add("每週", "weekly", usage.Weekly);
                 note = usage.HasMalformedData ? "部分額度資料異常" : lines.Count == 0 ? "未提供用量上限" : "";
             }
             return new QuotaCard { Name = account.DisplayName, Source = "Codex · " + account.Plan.ToUpperInvariant() + " · " + status,
@@ -58,6 +74,12 @@ namespace CodexAccountSwitcher
 
         private void InitializeQuotaPage()
         {
+            Element<ItemsControl>("QuotaCards").AddHandler(Button.ClickEvent, new RoutedEventHandler(delegate(object sender, RoutedEventArgs e)
+            {
+                var button = e.OriginalSource as Button;
+                var line = button == null ? null : button.DataContext as QuotaLine;
+                if (line != null && line.Editable) OpenResetEditor(line, false);
+            }));
             Click("AccountsNav", delegate { SetQuotaPage(false); });
             Click("QuotaNav", delegate { ShowQuotaPage(); });
             Click("QuotaRefresh", async delegate { await Task.WhenAll(UpdateQuotaPage(true), RefreshBudget()); });
@@ -94,14 +116,22 @@ namespace CodexAccountSwitcher
             await UpdateQuotaPage(false);
         }
 
+        private static QuotaLine ExampleLine(string label, string pool, string window, double remaining, int hours)
+        {
+            var when = DateTimeOffset.Now.AddHours(hours);
+            return new QuotaLine { Owner = "agent:antigravity", Agent = "antigravity", Pool = pool, Window = window,
+                Label = label, Remaining = remaining, Reset = hours == 0 ? "" : when.ToString("MM/dd HH:mm"),
+                ReportedReset = hours == 0 ? null : when.ToString("o") };
+        }
+
         private static QuotaCard[] ExampleBridgeCards()
         {
             return new[] {
                 new QuotaCard { Name = "Antigravity", Source = "Google · antigravity", Lines = new[] {
-                    new QuotaLine { Label = "Gemini · 5 小時", Remaining = 86.3, Reset = "12/11 05:45" },
-                    new QuotaLine { Label = "Gemini · 每週", Remaining = 63.8, Reset = "12/18 00:45" },
-                    new QuotaLine { Label = "Claude 與 GPT · 5 小時", Remaining = 100 },
-                    new QuotaLine { Label = "Claude 與 GPT · 每週", Remaining = 12.5, Reset = "12/16 09:30" } } }
+                    ExampleLine("Gemini · 5 小時", "gemini", "five_hour", 86.3, 3),
+                    ExampleLine("Gemini · 每週", "gemini", "weekly", 63.8, 144),
+                    ExampleLine("Claude 與 GPT · 5 小時", "claude_gpt", "five_hour", 100, 0),
+                    ExampleLine("Claude 與 GPT · 每週", "claude_gpt", "weekly", 12.5, 96) } }
             };
         }
 
@@ -134,12 +164,13 @@ namespace CodexAccountSwitcher
             var request = quotaRequest = new CancellationTokenSource();
             var token = request.Token;
             var status = Element<TextBlock>("QuotaStatus");
-            var cards = Element<ItemsControl>("QuotaCards");
             var refresh = Element<Button>("QuotaRefresh");
             refresh.IsEnabled = false;
             status.Text = "正在查詢各帳號剩餘額度…";
             try
             {
+                await LoadResetSnapshot(token);
+                token.ThrowIfCancellationRequested();
                 // Snapshot membership only. Never put a bridge profile in the vault or priority list.
                 var rows = List.Items.Cast<AccountRow>().ToList();
                 var active = current;
@@ -165,9 +196,9 @@ namespace CodexAccountSwitcher
                 }
                 var items = rows.Select(r => QuotaCard.FromAccount(r.Account, r.Status, r.Usage, "查詢中…")).ToList();
                 var bridge = demo ? Task.FromResult(ExampleBridgeCards()) : BridgeQuotaReader.ReadAsync(token);
-                cards.ItemsSource = items.ToArray();
+                ShowQuotaCards(items);
                 var pending = new List<Task>();
-                pending.Add(AppendBridgeCards(bridge, items, cards, token));
+                pending.Add(AppendBridgeCards(bridge, items, token));
                 using (var limit = new SemaphoreSlim(2))
                 {
                     pending.AddRange(rows.Select(async (row, index) =>
@@ -178,7 +209,7 @@ namespace CodexAccountSwitcher
                             var card = await ReadRosterCard(row, force, token);
                             token.ThrowIfCancellationRequested();
                             items[index] = card;
-                            cards.ItemsSource = items.ToArray();
+                            ShowQuotaCards(items);
                         }
                         finally { limit.Release(); }
                     }));
@@ -197,12 +228,12 @@ namespace CodexAccountSwitcher
             }
         }
 
-        private static async Task AppendBridgeCards(Task<QuotaCard[]> read, List<QuotaCard> items, ItemsControl cards, CancellationToken token)
+        private async Task AppendBridgeCards(Task<QuotaCard[]> read, List<QuotaCard> items, CancellationToken token)
         {
             var extra = await read;
             token.ThrowIfCancellationRequested();
             items.AddRange(extra);
-            cards.ItemsSource = items.ToArray();
+            ShowQuotaCards(items);
         }
     }
 }

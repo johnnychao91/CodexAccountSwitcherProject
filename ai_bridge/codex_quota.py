@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .profile_manager import agent_env, config_root
 from .roles import profile_id
+from .quota import quota_token
 
 
 def _unknown(note):
@@ -51,7 +52,12 @@ def _parse(result):
                     reset = datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec="minutes")
                 except (ValueError, OverflowError, OSError):
                     pass
-            rows.append({"label": label, "remaining": remaining, "reset": reset,
+            limit = bucket.get("limitId") or key
+            pool = "codex" if key == limit == "codex" else "limit:" + quota_token(limit)
+            period = ("five_hour" if minutes == 300 else "weekly" if minutes == 10080 else
+                      "minutes:" + quota_token(float(minutes)) if type(minutes) in (int, float)
+                      and math.isfinite(minutes) and minutes > 0 else slot)
+            rows.append({"pool": pool, "window": period, "label": label, "remaining": remaining, "reset": reset,
                          "note": "已取得用量" if valid else "剩餘用量未知"})
     return rows or _unknown("目前沒有可用的用量資料，請確認已登入 ChatGPT")
 

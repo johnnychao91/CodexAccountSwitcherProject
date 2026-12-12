@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Linq;
+using System.Windows.Media;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
@@ -17,6 +19,39 @@ namespace CodexAccountSwitcher
             Check(button.IsEnabled);
             button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         }
+        private static IEnumerable<Button> Buttons(DependencyObject node)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            {
+                var child = VisualTreeHelper.GetChild(node, i);
+                if (child is Button) yield return (Button)child;
+                foreach (var button in Buttons(child)) yield return button;
+            }
+        }
+
+        private static void EditReset(MainView view, Button entry, bool clear)
+        {
+            bool submitted = false;
+            view.Window.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                var dialog = view.Window.OwnedWindows.Cast<Window>().SingleOrDefault();
+                if (dialog == null) return;
+                try
+                {
+                    var fields = ((StackPanel)dialog.Content).Children.OfType<WrapPanel>().First();
+                    ((TextBox)fields.Children[0]).Text = DateTime.Today.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                    ((TextBox)fields.Children[1]).Text = "13:15";
+                    var submit = Buttons(dialog).Single(b => (string)b.Content == (clear ? "清除" : "儲存"));
+                    if (!submit.IsEnabled) return;
+                    submit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    submitted = !dialog.IsVisible;
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            entry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Check(submitted);
+        }
+
         public static void Register(Action<string, Action> test)
         {
             test("Quota overview keeps saved accounts and bridge profiles separate from switching", delegate
@@ -36,6 +71,41 @@ namespace CodexAccountSwitcher
                     Check(ReferenceEquals(list.SelectedItem, selection));
                     Check(((Grid)view.Window.FindName("AccountsPage")).Visibility == Visibility.Visible);
                     Check(((Grid)view.Window.FindName("QuotaPage")).Visibility == Visibility.Collapsed);
+                }
+                finally { view.Window.Close(); }
+            });
+            test("Quota time buttons open a shared editor and isolate pool changes through refresh", delegate
+            {
+                var view = new MainView(true);
+                try
+                {
+                    view.Window.Width = view.Window.MinWidth;
+                    view.Window.ShowInTaskbar = false;
+                    view.Window.Opacity = 0;
+                    view.Window.Show();
+                    Click(view, "QuotaNav");
+                    Click(view, "BudgetPlan");
+                    var cards = (ItemsControl)view.Window.FindName("QuotaCards");
+                    Func<Button[]> buttons = delegate {
+                        view.Window.UpdateLayout();
+                        return Buttons(cards).Where(b => b.DataContext is QuotaLine).ToArray();
+                    };
+                    var entries = buttons();
+                    Check(entries.Length == 7 && entries.All(b => b.IsEnabled && b.ActualWidth >= b.DesiredSize.Width - b.Margin.Left));
+                    Func<Button> gemini = () => buttons().Single(b => ((QuotaLine)b.DataContext).Pool == "gemini"
+                        && ((QuotaLine)b.DataContext).Window == "five_hour");
+                    EditReset(view, gemini(), false);
+                    Click(view, "QuotaRefresh");
+                    Check(gemini().Content.ToString().StartsWith("手動") && ((QuotaLine)gemini().DataContext).Remaining == 86.3);
+                    Check(buttons().Count(b => b.Content.ToString().StartsWith("手動")) == 2);
+                    EditReset(view, gemini(), true);
+                    Check(gemini().Content.ToString().StartsWith("系統"));
+                    var panel = (StackPanel)view.Window.FindName("BudgetEditors");
+                    EditReset(view, Buttons(panel).Last(), true);
+                    Check(buttons().All(b => !b.Content.ToString().StartsWith("手動")));
+                    EditReset(view, buttons().First(), false);
+                    Check(buttons().First().Content.ToString().StartsWith("手動"));
+                    Check(Buttons(panel).All(b => b.Content.ToString().StartsWith("系統")));
                 }
                 finally { view.Window.Close(); }
             });

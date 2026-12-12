@@ -1,5 +1,6 @@
 """Fetch subscription quota through documented Google CLI commands."""
 from datetime import datetime
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -35,6 +36,18 @@ def _reset(value):
     return ""
 
 
+def quota_token(value):
+    return hashlib.sha256(str(value).encode()).hexdigest()
+
+
+def _quota_key(item, known):
+    # Older CLI payloads supply only the provider's group/bucket enum names.
+    name = _label(item.get("name")).casefold()
+    if item.get("id") is not None:
+        return quota_token(item["id"])
+    return known.get(name) or quota_token(name)
+
+
 def _parse_usage(raw):
     try:
         payload = json.loads(raw.lstrip("\ufeff"))
@@ -61,7 +74,10 @@ def _parse_usage(raw):
             note = "此額度時段目前無法使用。" if disabled else ""
             if remaining is None and not note:
                 note = "此額度未提供剩餘百分比。"
-            rows.append({"label": label, "remaining": remaining, "reset": _reset(bucket.get("reset_time")), "note": note})
+            pool = _quota_key(group, {"gemini models": "gemini", "claude and gpt models": "claude_gpt"})
+            period = _quota_key(bucket, {"five hour limit remaining": "five_hour", "5-hour": "five_hour",
+                                         "weekly limit remaining": "weekly", "weekly": "weekly"})
+            rows.append({"pool": pool, "window": period, "label": label, "remaining": remaining, "reset": _reset(bucket.get("reset_time")), "note": note})
     return rows
 
 

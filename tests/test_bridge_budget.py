@@ -29,6 +29,34 @@ class BudgetTests(unittest.TestCase):
         return budget.observe(ACCOUNT, role, has_five_hour, remaining,
                               reset or self.now + timedelta(days=2), self.now)
 
+    def test_line_resets_are_independent_and_expire_without_affecting_budget(self):
+        original = self.observe()
+        keys = [(account, "codex", "five_hour") for account in (ACCOUNT, OTHER)]
+        keys += [(owner, pool, window) for owner in ("agent:a", "agent:b")
+                 for pool in ("gemini", "claude_gpt") for window in ("five_hour", "weekly")]
+        keys.append((ACCOUNT, "limit:other", "weekly"))
+        for index, key in enumerate(keys, 1):
+            self.assertTrue(budget.set_line_reset(*key, self.now + timedelta(hours=index), self.now))
+        self.assertFalse(budget.set_line_reset(ACCOUNT, "codex", "weekly", self.now + timedelta(days=1), self.now))
+        self.assertFalse(budget.set_line_reset(*keys[1], "bad", self.now))
+        self.assertEqual(len(budget.manual_resets(self.now)), len(keys))
+        self.assertTrue(budget.set_line_reset(*keys[2], None, self.now))
+        rows = budget.manual_resets(self.now + timedelta(hours=1))
+        self.assertEqual({(r["Owner"], r["Pool"], r["Window"]) for r in rows}, set(keys) - {keys[0], keys[2]})
+        current = budget.state(ACCOUNT, "secondary", self.now)
+        for field in ("ApiRemaining", "Threshold", "EffectiveReset", "Paused"):
+            self.assertEqual(current[field], original[field])
+
+    def test_unassigned_account_weekly_edit_is_the_same_plan_after_assignment(self):
+        stamp = self.now + timedelta(days=3)
+        budget.set_weekly_reset(OTHER, "unassigned", self.day, stamp, self.now)
+        self.assertEqual(budget.manual_resets(self.now), [
+            {"Owner": OTHER, "Pool": "codex", "Window": "weekly", "ResetAt": stamp.isoformat()}])
+        row = budget.observe(OTHER, "secondary", False, 30, self.now + timedelta(days=1), self.now)
+        self.assertEqual((row["Threshold"], row["ResetSource"], row["Paused"]), (36, "manual", True))
+        budget.set_weekly_reset(OTHER, "secondary", self.day, None, self.now)
+        self.assertEqual(budget.manual_resets(self.now), [])
+
     def test_pause_acknowledge_override_and_next_day(self):
         row = self.observe()
         self.assertEqual((row["Days"], row["Threshold"], row["Paused"], row["Warn"]), (2, 24, True, True))

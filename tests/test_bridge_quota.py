@@ -39,6 +39,30 @@ class GoogleQuotaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum("Claude 與 GPT" in r["Label"] for r in card["Lines"]), 2)
         self.assertTrue(all(r["Reset"] == "" for r in card["Lines"]))
 
+    async def test_same_display_names_distinct_agents_and_pools(self):
+        from ai_bridge.quota import _parse_usage
+        from ai_bridge import routing
+        from datetime import datetime, timedelta, timezone
+        import tempfile
+        agents = {key: SimpleNamespace(id=key, display_name="Same", provider="antigravity", enabled=True)
+                  for key in ("first", "second")}
+        groups = [{"name": "Same", "id": pool, "buckets": [
+            {"name": "Weekly", "remaining_fraction": .44}, {"name": "5-hour", "remaining_fraction": .21}]}
+            for pool in ("p1", "p2")]
+        rows = _parse_usage(json.dumps({"command": {"data": {"groups": groups}}}))
+        with patch("ai_bridge.cli.load_agents", return_value=agents), patch(
+                "ai_bridge.quota.google_quota", AsyncMock(return_value=rows)):
+            cards = await quota_cards(overview=True)
+        lines = [line for card in cards for line in card["Lines"]]
+        self.assertEqual(len({(r["Owner"], r["Pool"], r["Window"]) for r in lines}), 8)
+        with tempfile.TemporaryDirectory() as root, patch("ai_bridge.budget.config_root", return_value=Path(root)), \
+                patch.object(routing, "load_agents", return_value=agents), patch.object(routing, "read_settings", return_value={}), \
+                patch.object(routing.roles, "signed_in", return_value={}):
+            edit = {**lines[0], "ResetAt": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()}
+            self.assertTrue(routing.quota_resets(edit)["Ok"])
+            self.assertFalse(routing.quota_resets({**edit, "Agent": "second"})["Ok"])
+            self.assertEqual(len(routing.quota_resets()["Resets"]), 1)
+
     async def query(self, version, output, code=0, stderr="", state="completed"):
         executable = str(Path.cwd() / "agy.exe")
         runner = AsyncMock(side_effect=[(version, "", 0, "completed"), (output, stderr, code, state)])
@@ -51,7 +75,7 @@ class GoogleQuotaTests(unittest.IsolatedAsyncioTestCase):
                         {"name": "My private@example.com", "remaining_fraction": 0.99}])
         rows, runner = await self.query("1.5.22", raw)
         self.assertEqual(runner.await_args.args[1], ["usage", "--json"])
-        self.assertEqual(rows[0], {"label": "Gemini Models · Weekly", "remaining": 67,
+        self.assertEqual(rows[0], {"label": "Gemini Models · Weekly", "remaining": 67, "pool": "gemini", "window": "weekly",
                                    "reset": "2026-12-13T01:02:03Z", "note": ""})
         self.assertNotIn("private@example.com", str(rows))
 

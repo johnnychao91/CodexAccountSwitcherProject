@@ -192,6 +192,53 @@ async def budget_status(*, wake=False, rested=False):
     return {"Day": day, "Accounts": [row for row in rows if row["Day"] == day], "Error": ""}
 
 
+def quota_resets(request=None):
+    """Read a local snapshot or edit one physical window with fresh profile bindings."""
+    agents = load_agents()
+    ids = roles.signed_in(agents)
+    try:
+        settings = read_settings()
+        if not isinstance(settings, dict):
+            raise ValueError("Invalid Roster preferences")
+        mapped = roles.bindings(settings, ids)
+        primary = ids.get(mapped["primary"])
+        secondary = ids.get(mapped["codex-secondary"])
+    except ValueError:
+        # An unavailable pinned profile must not prevent unrelated provider edits.
+        primary = secondary = None
+        mapped = None
+    day = budget.active_day()
+    saved = None
+    if request is not None:
+        stale = {"Ok": False, "Error": "帳號或額度已變更，請重新整理。"}
+        if not isinstance(request, dict) or "ResetAt" not in request:
+            return stale
+        owner, source = request.get("Owner"), request.get("Agent")
+        pool, window = request.get("Pool"), request.get("Window")
+        if not isinstance(owner, str) or not owner or not isinstance(source, str):
+            return stale
+        agent = agents.get(source)
+        if owner.startswith("agent:"):
+            if not agent or not agent.enabled or agent.provider != "antigravity" or owner != "agent:" + source:
+                return stale
+        else:
+            # Empty source denotes a local vault row, verified by Roster before submission.
+            if not budget._identity(owner) or (source and ids.get(source) != owner):
+                return stale
+            role = "primary" if owner == primary else "secondary" if owner == secondary else "unassigned"
+            if not mapped or request.get("Role") != role or request.get("Day") != day:
+                return stale
+        if pool == "codex" and window == "weekly" and not owner.startswith("agent:"):
+            saved = budget.set_weekly_reset(owner, role, day, request["ResetAt"])
+            ok = bool(saved)
+        else:
+            ok = budget.set_line_reset(owner, pool, window, request["ResetAt"])
+        if not ok:
+            return {"Ok": False, "Error": "請確認額度與未來 7 天內的時間。"}
+    return {"Ok": True, "Day": day, "Primary": primary, "Secondary": secondary,
+            "Resets": budget.manual_resets(), "AccountState": saved}
+
+
 def budget_action(command, request):
     if not isinstance(request, dict):
         return {"Ok": False, "Error": "無效的預算設定。"}

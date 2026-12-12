@@ -142,6 +142,45 @@ class RoleTests(unittest.IsolatedAsyncioTestCase):
         fixture(self.other, "replacement")
         self.assertFalse(routing.budget_action("budget-reset", request)["Ok"])
 
+    async def test_duplicate_codex_profiles_share_physical_windows_and_reject_swaps(self):
+        from ai_bridge import cli, codex_quota
+        from types import SimpleNamespace
+        agents = {name: SimpleNamespace(id=name, display_name="Same", provider="codex", enabled=True,
+                                        profile_directory=self.other) for name in ("codex-secondary", "copy")}
+        rows = codex_quota._parse({"rateLimits": {"primary": {"usedPercent": 4, "windowDurationMins": 300},
+                                                   "secondary": {"usedPercent": 8, "windowDurationMins": 10080}}})
+        with patch.object(cli, "load_agents", return_value=agents), patch.object(
+                codex_quota, "codex_quota", AsyncMock(return_value=rows)):
+            cards = await cli.quota_cards(overview=True)
+            self.assertEqual(len(cards), 2)
+            for card in cards:
+                self.assertEqual([(r["Owner"], r["Pool"], r["Window"]) for r in card["Lines"]],
+                                 [(self.b, "codex", "five_hour"), (self.b, "codex", "weekly")])
+            async def swap(agent):
+                fixture(self.other, agent.id)
+                return rows
+            with patch.object(codex_quota, "codex_quota", swap):
+                self.assertTrue(all(not card["Lines"] for card in await cli.quota_cards(overview=True)))
+
+    async def test_overview_and_planning_share_weekly_reset_and_revalidate_profile(self):
+        from datetime import datetime, timedelta, timezone
+        from ai_bridge import budget
+        day = budget.active_day()
+        request = {"Owner": self.b, "Agent": "codex-secondary", "Pool": "codex", "Window": "weekly",
+                   "Day": day, "Role": "secondary", "ResetAt": (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()}
+        self.assertTrue(routing.quota_resets(request)["Ok"])
+        self.assertEqual(budget.state(self.b, "secondary")["ResetSource"], "manual")
+        self.assertTrue(routing.quota_resets({**request, "Agent": "", "Window": "five_hour"})["Ok"])
+        self.assertEqual(len(routing.quota_resets()["Resets"]), 2)
+        self.assertTrue(routing.budget_action("budget-reset", {"Account": self.b, "Day": day,
+                                                              "Window": "weekly", "ResetAt": None})["Ok"])
+        self.assertEqual([r["Window"] for r in routing.quota_resets()["Resets"]], ["five_hour"])
+        routing.save(self.settings)
+        self.assertFalse(routing.quota_resets(request)["Ok"])
+        routing.save({"Image": "primary:image", "Rules": []})
+        fixture(self.other, "replaced")
+        self.assertFalse(routing.quota_resets(request)["Ok"])
+
     async def test_replaced_login_cannot_run_queued_work(self):
         m = task_manager.Manager()
         routing.save(self.settings)

@@ -91,7 +91,7 @@ namespace CodexAccountSwitcher
 
         internal static Task<string> RoutingAsync(string command, string input, CancellationToken token)
         {
-            if (command != "auth claude --provider claude" && command != "add-agent claude claude" && command != "routing" && command != "save-routing" && command != "budget-status" && command != "budget-wake" && command != "budget-wake-rest" && command != "budget-ack" && command != "budget-allow" && command != "budget-reset") throw new ArgumentException("Invalid command");
+            if (command != "auth claude --provider claude" && command != "add-agent claude claude" && command != "routing" && command != "save-routing" && command != "budget-status" && command != "budget-wake" && command != "budget-wake-rest" && command != "budget-ack" && command != "budget-allow" && command != "budget-reset" && command != "quota-resets" && command != "quota-reset") throw new ArgumentException("Invalid command");
             return Task.Run(() => Read(command, input, token), token);
         }
 

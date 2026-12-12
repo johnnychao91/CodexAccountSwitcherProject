@@ -366,9 +366,8 @@
         <StackPanel>
           <StackPanel x:Name="BudgetPanel" Visibility="Collapsed" Margin="0,0,8,14">
             <TextBlock Text="額度規劃" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Text="預計重置時間使用本機時間。手動設定優先，清除或到期後改用系統回報。實際額度以 API 為準。" TextWrapping="Wrap" Foreground="{x:Static roster:RosterTheme.Muted}" Margin="0,6,0,0"/>
+            <TextBlock Text="點選下方各列時間即可編輯。預計重置時間使用本機時間。手動設定優先，清除或到期後改用系統回報。實際額度以 API 為準。" TextWrapping="Wrap" Foreground="{x:Static roster:RosterTheme.Muted}" Margin="0,6,0,0"/>
             <StackPanel x:Name="BudgetEditors"/>
-            <TextBlock x:Name="BudgetFeedback" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{x:Static roster:RosterTheme.Primary}"/>
           </StackPanel>
         <ItemsControl x:Name="QuotaCards" Margin="0,0,8,0">
           <ItemsControl.ItemTemplate><DataTemplate>
@@ -383,11 +382,11 @@
                 <ItemsControl ItemsSource="{Binding Lines}">
                   <ItemsControl.ItemTemplate><DataTemplate>
                     <Grid Margin="0,13,0,0">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="185"/><ColumnDefinition Width="*"/><ColumnDefinition Width="95"/><ColumnDefinition Width="155"/></Grid.ColumnDefinitions>
-                      <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="13"/>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="175"/><ColumnDefinition Width="*"/><ColumnDefinition Width="85"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13"/>
                       <ProgressBar Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding BarValue, Mode=OneWay}" Visibility="{Binding Known, Converter={StaticResource VisibleWhenTrue}}" Height="7" VerticalAlignment="Center" Background="{x:Static roster:RosterTheme.Mist}" Foreground="{Binding Color}" BorderThickness="0"/>
                       <TextBlock Grid.Column="2" Text="{Binding Percent}" FontWeight="SemiBold" FontSize="15" Foreground="{Binding Color}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                      <TextBlock Grid.Column="3" Text="{Binding ResetText}" Foreground="{x:Static roster:RosterTheme.Muted}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                      <Button Grid.Column="3" Content="{Binding ResetText}" IsEnabled="{Binding Editable}" ToolTip="編輯預計重置時間" Foreground="{x:Static roster:RosterTheme.Primary}" Padding="10,6" FontSize="13" Margin="16,0,0,0" MinWidth="154" VerticalAlignment="Center"/>
                     </Grid>
                   </DataTemplate></ItemsControl.ItemTemplate>
                 </ItemsControl>

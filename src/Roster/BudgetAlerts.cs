@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.IO;
 using System.Globalization;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -66,12 +68,20 @@ namespace CodexAccountSwitcher
                 Element<Button>("BudgetPlan").Content = show ? "收起額度規劃" : "額度規劃";
                 if (show)
                 {
-                    if (demo) ExampleBudget();
+
                     RenderBudgetEditors();
                     panel.BringIntoView();
                 }
             });
             Click("BudgetAllow", async delegate { await AllowBudget(); });
+            resetExpiry.Tick += async delegate
+            {
+                SetResetSnapshot(resetSnapshot);
+                ShowQuotaCards(quotaCards);
+                if (budgetAccounts.Any(a => a.ResetSource == "manual" && ResetInstant(a.EffectiveReset) <= DateTimeOffset.UtcNow))
+                    await RefreshBudget();
+            };
+            Window.Closed += delegate { resetExpiry.Stop(); };
             budgetTimer.Tick += async delegate { await RefreshBudget(budgetWakeActivity.Poll() ? "budget-wake-rest" : "budget-status"); };
             Window.Loaded += async delegate { if (!demo) { budgetTimer.Start(); await RefreshBudget("budget-wake"); } };
             if (!demo)
@@ -114,10 +124,11 @@ namespace CodexAccountSwitcher
             if (demo || budgetLifetime.IsCancellationRequested) return;
             if (budgetBusy) { if (command != "budget-status" && (command == "budget-wake-rest" || budgetWakeCommand == null)) budgetWakeCommand = command; return; }
             budgetBusy = true;
+            int revision = weeklyEditRevision;
             try
             {
                 string raw = await BridgeQuotaReader.RoutingAsync(command, null, budgetLifetime.Token);
-                if (budgetLifetime.IsCancellationRequested) return;
+                if (budgetLifetime.IsCancellationRequested || revision != weeklyEditRevision) return;
                 var response = String.IsNullOrEmpty(raw) ? null : Json.Decode<BudgetResponse>(raw);
                 if (response == null || !String.IsNullOrEmpty(response.Error) || String.IsNullOrEmpty(response.Day) || response.Accounts == null)
                 {
@@ -139,7 +150,6 @@ namespace CodexAccountSwitcher
             Element<Button>("BudgetAllow").Visibility = Visibility.Collapsed;
             Element<TextBlock>("BudgetStatus").Text = "無法更新每日預算，請稍後再試。";
             Element<StackPanel>("BudgetEditors").Visibility = Visibility.Collapsed;
-            Element<TextBlock>("BudgetFeedback").Text = "";
         }
 
         private void PresentBudget()
@@ -173,9 +183,8 @@ namespace CodexAccountSwitcher
 
         private static DateTime? LocalReset(string raw)
         {
-            DateTimeOffset value;
-            return DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out value)
-                ? (DateTime?)value.LocalDateTime : null;
+            var instant = ResetInstant(raw);
+            return instant.HasValue ? (DateTime?)instant.Value.LocalDateTime : null;
         }
 
         internal static bool TryBudgetTime(string date, string time, out DateTimeOffset reset)
@@ -191,120 +200,233 @@ namespace CodexAccountSwitcher
             return reset > now && reset <= now.AddDays(7);
         }
 
-        private sealed class ResetEditor
+        public sealed class ManualReset
         {
-            internal BudgetAccount Row;
-            internal readonly TextBlock Title = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap };
-            internal readonly TextBlock Source = new TextBlock { Foreground = RosterTheme.Primary, Margin = new Thickness(0,8,0,0), TextWrapping = TextWrapping.Wrap };
-            internal readonly TextBlock Usage = new TextBlock { Foreground = RosterTheme.Muted, Margin = new Thickness(0,6,0,0), TextWrapping = TextWrapping.Wrap };
-            internal readonly TextBox Date = Field(125, "預計重置日期 yyyy-MM-dd");
-            internal readonly TextBox Time = Field(76, "本機時間 HH:mm");
-            internal readonly Button Clear = new Button { Content = "清除手動設定" };
-            internal bool Editing;
+            public string Owner { get; set; }
+            public string Pool { get; set; }
+            public string Window { get; set; }
+            public string ResetAt { get; set; }
+            internal bool Matches(QuotaLine line)
+            { return Owner == line.Owner && Pool == line.Pool && Window == line.Window; }
+        }
 
-            private static TextBox Field(int width, string label)
-            {
-                var input = new TextBox { Width = width, Padding = new Thickness(8,6,8,6), Margin = new Thickness(0,0,10,0),
-                    VerticalAlignment = VerticalAlignment.Center, BorderBrush = RosterTheme.SoftGold, ToolTip = label, MaxLength = 16 };
-                System.Windows.Automation.AutomationProperties.SetName(input, label);
-                return input;
-            }
+        public sealed class ResetSnapshot
+        {
+            public bool Ok { get; set; }
+            public string Error { get; set; }
+            public string Day { get; set; }
+            public string Primary { get; set; }
+            public string Secondary { get; set; }
+            public ManualReset[] Resets { get; set; }
+            public BudgetAccount AccountState { get; set; }
+            internal string Role(string owner)
+            { return owner == Primary ? "primary" : owner == Secondary ? "secondary" : "unassigned"; }
+        }
 
-            internal Border Card(MainView view)
-            {
-                var save = new Button { Content = "儲存時間", Background = RosterTheme.Primary, Foreground = Brushes.White, Margin = new Thickness(0,0,10,0) };
-                var fields = new WrapPanel { Margin = new Thickness(0,12,0,0) };
-                fields.Children.Add(new TextBlock { Text = "本機日期與時間", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,12,0) });
-                fields.Children.Add(Date); fields.Children.Add(Time); fields.Children.Add(save); fields.Children.Add(Clear);
-                Date.TextChanged += delegate { Editing = true; };
-                Time.TextChanged += delegate { Editing = true; };
-                save.Click += async delegate { await view.SaveReset(this, false); };
-                Clear.Click += async delegate { await view.SaveReset(this, true); };
-                var content = new StackPanel();
-                content.Children.Add(Title); content.Children.Add(Source); content.Children.Add(Usage); content.Children.Add(fields);
-                return new Border { Tag = this, Child = content, Background = RosterTheme.Surface, BorderBrush = RosterTheme.SoftGold,
-                    BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(20,15,20,15), Margin = new Thickness(0,12,0,0) };
-            }
+        private int weeklyEditRevision;
+        private ResetSnapshot resetSnapshot;
+        private readonly DispatcherTimer resetExpiry = new DispatcherTimer();
 
-            internal void Update(BudgetAccount row, string name)
+        private void SetResetSnapshot(ResetSnapshot snapshot)
+        {
+            resetSnapshot = snapshot;
+            resetExpiry.Stop();
+            var now = DateTimeOffset.UtcNow;
+            var next = snapshot.Resets.Select(r => ResetInstant(r.ResetAt)).Where(t => t > now).Min();
+            if (next.HasValue)
             {
-                Row = row;
-                bool manual = row.ResetSource == "manual";
-                var effective = LocalReset(row.EffectiveReset);
-                var reported = LocalReset(row.ReportedReset);
-                var role = row.Role == "primary" ? "主帳號" : "副帳號";
-                Title.Text = role + (name == role ? "  ·  " + row.Account.Substring(0, Math.Min(8, row.Account.Length)) : "  ·  " + name) + "  ·  每週";
-                Source.Text = "生效時間  " + (effective.HasValue ? effective.Value.ToString("yyyy-MM-dd HH:mm") + (manual ? "（手動）" : "（系統）") : "尚無有效時間")
-                    + (manual || !effective.HasValue ? "    系統回報  " + (reported.HasValue ? reported.Value.ToString("yyyy-MM-dd HH:mm") : "未提供") : "");
-                Usage.Text = (row.Fresh ? "API 剩餘 " : "上次剩餘 ") + (row.ApiRemaining.HasValue ? row.ApiRemaining.Value.ToString("0.##") + "%" : "未知")
-                    + (row.HasFiveHour == true ? "    含 5 小時額度，免用每日預留規則" : row.DailyAvailable.HasValue ?
-                       String.Format("    預留 {0} 天 × 12%    今日可用 {1:0.##}%", row.ReserveDays, row.DailyAvailable) : "    資料不足，暫無每日規劃");
-                Clear.IsEnabled = manual;
-                if (Editing) return;
-                var initial = effective ?? DateTime.Now.AddHours(1);
-                Date.Text = initial.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                Time.Text = initial.ToString("HH:mm", CultureInfo.InvariantCulture);
-                Editing = false;
+                resetExpiry.Interval = next.Value - now + TimeSpan.FromMilliseconds(100);
+                resetExpiry.Start();
             }
+            RenderBudgetEditors();
+        }
+
+        private static DateTimeOffset? ResetInstant(string raw)
+        {
+            DateTimeOffset stamp;
+            return DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out stamp)
+                ? (DateTimeOffset?)stamp : null;
+        }
+
+        private QuotaCard[] quotaCards = new QuotaCard[0];
+        private async Task LoadResetSnapshot(CancellationToken token)
+        {
+            if (demo)
+            {
+                if (resetSnapshot != null) return;
+                ExampleBudget();
+                SetResetSnapshot(new ResetSnapshot { Ok = true, Primary = budgetAccounts[0].Account, Secondary = budgetAccounts[1].Account,
+                    Resets = new[] { new ManualReset { Owner = budgetAccounts[1].Account, Pool = "codex", Window = "weekly",
+                        ResetAt = budgetAccounts[1].EffectiveReset } } });
+                return;
+            }
+            var previous = resetSnapshot;
+            try
+            {
+                var raw = await BridgeQuotaReader.RoutingAsync("quota-resets", null, token);
+                token.ThrowIfCancellationRequested();
+                var snapshot = String.IsNullOrEmpty(raw) ? null : Json.Decode<ResetSnapshot>(raw);
+                if (snapshot != null && snapshot.Ok && snapshot.Resets != null && resetSnapshot == previous)
+                    SetResetSnapshot(snapshot);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { /* Keep the last snapshot while Bridge is offline. */ }
+        }
+
+        private void ApplyReset(QuotaLine line)
+        {
+            var edit = resetSnapshot == null ? null : resetSnapshot.Resets.FirstOrDefault(r => r.Matches(line));
+            line.Manual = edit == null ? null : ResetInstant(edit.ResetAt);
+            if (resetSnapshot == null && line.Pool == "codex" && line.Window == "weekly")
+            {
+                var account = budgetAccounts.FirstOrDefault(a => a.Account == line.Owner && a.ResetSource == "manual");
+                if (account != null) line.Manual = ResetInstant(account.EffectiveReset);
+            }
+        }
+
+        private void ShowQuotaCards(IEnumerable<QuotaCard> items)
+        {
+            quotaCards = items.ToArray();
+            foreach (var card in quotaCards)
+                foreach (var line in card.Lines)
+                {
+                    line.Title = card.Name + (String.IsNullOrEmpty(line.Agent) ? "" : " · " + line.Agent) + " · " + line.Label;
+                    ApplyReset(line);
+                }
+            Element<ItemsControl>("QuotaCards").ItemsSource = quotaCards;
         }
 
         private void RenderBudgetEditors()
         {
-            var panel = Element<StackPanel>("BudgetEditors");
             if (Element<StackPanel>("BudgetPanel").Visibility != Visibility.Visible) return;
-            if (!panel.Children.OfType<Border>().Select(b => ((ResetEditor)b.Tag).Row.Account).SequenceEqual(budgetAccounts.Select(a => a.Account)))
-                panel.Children.Clear();
-            for (int i = 0; i < budgetAccounts.Length; i++)
+            var panel = Element<StackPanel>("BudgetEditors");
+            panel.Children.Clear();
+            foreach (var row in budgetAccounts)
             {
-                if (panel.Children.Count <= i) panel.Children.Add(new ResetEditor().Card(this));
-                var editor = (ResetEditor)((Border)panel.Children[i]).Tag;
-                var row = budgetAccounts[i];
-                editor.Update(row, BudgetName(row));
+                string role = row.Role == "primary" ? "主帳號" : "副帳號";
+                string name = BudgetName(row);
+                var reported = LocalReset(row.ReportedReset);
+                var line = new QuotaLine { Owner = row.Account, Pool = "codex", Window = "weekly",
+                    Title = role + " · " + (name == role ? row.Account.Substring(0, 8) : name) + " · 每週",
+                    ReportedReset = row.ReportedReset, Reset = reported.HasValue ? reported.Value.ToString("MM/dd HH:mm") : "" };
+                ApplyReset(line);
+                var button = new Button { Content = line.ResetText, Foreground = RosterTheme.Primary,
+                    Padding = new Thickness(10,6,10,6), Margin = new Thickness(12,0,0,0), VerticalAlignment = VerticalAlignment.Center };
+                button.Click += delegate { OpenResetEditor(line, true); };
+                var summary = new StackPanel();
+                summary.Children.Add(new TextBlock { Text = line.Title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                summary.Children.Add(new TextBlock { Foreground = RosterTheme.Muted, TextWrapping = TextWrapping.Wrap,
+                    Text = (row.Fresh ? "API 剩餘 " : "上次剩餘 ") + (row.ApiRemaining.HasValue ? row.ApiRemaining.Value.ToString("0.##") + "%" : "未知")
+                    + (row.HasFiveHour == true ? "    含 5 小時額度，免用每日預留規則" : row.DailyAvailable.HasValue ?
+                       String.Format("    預留 {0} 天 × 12%    今日可用 {1:0.##}%", row.ReserveDays, row.DailyAvailable) : "    資料不足，暫無每日規劃") });
+                var dock = new DockPanel { Margin = new Thickness(0,12,0,0) };
+                DockPanel.SetDock(button, Dock.Right);
+                dock.Children.Add(button);
+                dock.Children.Add(summary);
+                panel.Children.Add(dock);
             }
-            var message = Element<TextBlock>("BudgetFeedback");
-            if (budgetAccounts.Length == 0) message.Text = "尚未取得帳號，請更新全部額度。";
-            else if (message.Text.StartsWith("尚未")) message.Text = "";
         }
 
-        private async Task SaveReset(ResetEditor editor, bool clear)
+        private static TextBox ResetField(int width, string label, string value)
         {
-            var feedback = Element<TextBlock>("BudgetFeedback");
-            if (demo) { feedback.Text = "示範資料不會儲存。"; return; }
-            if (budgetBusy) { feedback.Text = "正在更新額度，請稍後再試。"; return; }
-            DateTimeOffset value = default(DateTimeOffset);
-            if (!clear && !TryBudgetTime(editor.Date.Text, editor.Time.Text, out value))
-            { feedback.Text = "請輸入未來 7 天內的本機日期 yyyy-MM-dd 與時間 HH:mm，避開夏令時間跳過或重複的時段。"; return; }
-            var row = editor.Row;
-            var panel = Element<StackPanel>("BudgetEditors");
-            budgetBusy = true;
-            panel.IsEnabled = false;
-            feedback.Text = "儲存中…";
-            try
-            {
-                var raw = await BridgeQuotaReader.RoutingAsync("budget-reset", Json.Encode(new {
-                    row.Account, row.Day, Window = "weekly", ResetAt = clear ? null : value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)
-                }), budgetLifetime.Token);
-                var response = String.IsNullOrEmpty(raw) ? null : Json.Decode<BudgetActionResponse>(raw);
-                var saved = response == null ? null : response.AccountState;
-                if (saved == null || !response.Ok || saved.Account != row.Account || saved.Day != row.Day)
-                {
-                    feedback.Text = response != null && !String.IsNullOrEmpty(response.Error) ? response.Error : "無法確認儲存結果，請更新全部額度。";
-                    return;
-                }
-                editor.Editing = false;
-                if (saved.Role == row.Role)
-                {
-                    budgetAccounts[Array.IndexOf(budgetAccounts, row)] = saved;
-                    PresentBudget();
-                }
-                else panel.Visibility = Visibility.Collapsed;
-                feedback.Text = clear ? "已清除手動時間。" : "已儲存預計重置時間。";
-                if (budgetWakeCommand == null) budgetWakeCommand = "budget-status";
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception) { feedback.Text = "無法確認儲存結果，請更新全部額度。"; }
-            finally { panel.IsEnabled = true; budgetBusy = false; DrainBudgetWake(); }
+            var input = new TextBox { Width = width, Padding = new Thickness(8,6,8,6), Margin = new Thickness(0,0,10,0),
+                BorderBrush = RosterTheme.SoftGold, Text = value, ToolTip = label, MaxLength = 16 };
+            System.Windows.Automation.AutomationProperties.SetName(input, label);
+            return input;
         }
+
+        private void OpenResetEditor(QuotaLine line, bool budgetRow)
+        {
+            var snapshot = resetSnapshot;
+            string expectedRole = snapshot == null ? null : snapshot.Role(line.Owner);
+            var dialog = CreateThemedDialog("預計重置時間", 430);
+            dialog.SizeToContent = SizeToContent.Height;
+            var panel = new StackPanel { Margin = new Thickness(24) };
+            var reported = LocalReset(line.ReportedReset);
+            var manual = line.Manual > DateTimeOffset.UtcNow ? (DateTime?)line.Manual.Value.LocalDateTime : null;
+            var initial = manual ?? (reported > DateTime.Now ? reported.Value : DateTime.Now.AddHours(1));
+            panel.Children.Add(new TextBlock { Text = line.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(new TextBlock { Text = "系統回報  " + (reported.HasValue ? reported.Value.ToString("yyyy-MM-dd HH:mm") : "未提供")
+                + (manual.HasValue ? "    手動優先" : ""), Foreground = RosterTheme.Primary, Margin = new Thickness(0,8,0,16) });
+            panel.Children.Add(new TextBlock { Text = "本機時間  yyyy-MM-dd  HH:mm", Foreground = RosterTheme.Muted });
+            var date = ResetField(140, "重置日期", initial.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            var time = ResetField(85, "重置時間", initial.ToString("HH:mm", CultureInfo.InvariantCulture));
+            var fields = new WrapPanel { Margin = new Thickness(0,6,0,10) };
+            fields.Children.Add(date); fields.Children.Add(time); panel.Children.Add(fields);
+            var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = RosterTheme.Muted,
+                Text = demo ? "示範資料，變更僅供預覽。" : "手動時間優先，清除或到期後恢復系統回報。" };
+            panel.Children.Add(feedback);
+            var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,18,0,0) };
+            var clear = new Button { Content = "清除", IsEnabled = manual.HasValue };
+            var cancel = new Button { Content = "取消", IsCancel = true, Margin = new Thickness(10,0,10,0) };
+            var save = new Button { Content = "儲存", Background = RosterTheme.Primary, Foreground = Brushes.White, IsDefault = true };
+            actions.Children.Add(clear); actions.Children.Add(cancel); actions.Children.Add(save); panel.Children.Add(actions);
+            dialog.Content = panel;
+            RoutedEventHandler submit = async delegate(object sender, RoutedEventArgs args)
+            {
+                DateTimeOffset value = default(DateTimeOffset);
+                if (sender != clear && !TryBudgetTime(date.Text, time.Text, out value))
+                { feedback.Text = "請輸入未來 7 天內的有效本機時間，避開夏令時間跳過或重複的時段。"; return; }
+                if (snapshot == null || resetSnapshot == null || snapshot.Day != resetSnapshot.Day ||
+                    expectedRole != resetSnapshot.Role(line.Owner) || !ValidResetTarget(line, budgetRow, snapshot))
+                { feedback.Text = "無法確認帳號或額度，請重新整理。"; return; }
+                panel.IsEnabled = false;
+                try
+                {
+                    string stamp = sender == clear ? null : value.UtcDateTime.ToString("o", CultureInfo.InvariantCulture);
+                    if (demo)
+                    {
+                        var edits = resetSnapshot.Resets.Where(r => !r.Matches(line)).ToList();
+                        if (stamp != null) edits.Add(new ManualReset { Owner = line.Owner, Pool = line.Pool, Window = line.Window, ResetAt = stamp });
+                        resetSnapshot.Resets = edits.ToArray();
+                        SetResetSnapshot(resetSnapshot);
+                    }
+                    else
+                    {
+                        var raw = await BridgeQuotaReader.RoutingAsync("quota-reset", Json.Encode(new {
+                            line.Owner, line.Pool, line.Window, Agent = line.Agent ?? "", snapshot.Day,
+                            Role = expectedRole, ResetAt = stamp
+                        }), budgetLifetime.Token);
+                        var response = String.IsNullOrEmpty(raw) ? null : Json.Decode<ResetSnapshot>(raw);
+                        if (response == null || !response.Ok || response.Resets == null)
+                        { feedback.Text = response == null ? "無法儲存，請重新整理。" : response.Error; return; }
+                        SetResetSnapshot(response);
+                        var saved = response.AccountState;
+                        if (saved != null && saved.Account == line.Owner && saved.Day == budgetActiveDay)
+                        {
+                            int index = Array.FindIndex(budgetAccounts, a => a.Account == saved.Account && a.Role == saved.Role);
+                            if (index >= 0) budgetAccounts[index] = saved;
+                        }
+                    }
+                    ShowQuotaCards(quotaCards);
+                    if (dialog.IsVisible) dialog.Close();
+                    if (!demo && line.Pool == "codex" && line.Window == "weekly" && expectedRole != "unassigned")
+                    {
+                        weeklyEditRevision++;
+                        PresentBudget();
+                        if (budgetBusy) budgetWakeCommand = budgetWakeCommand ?? "budget-status";
+                        else await RefreshBudget();
+                    }
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception) { feedback.Text = "無法確認儲存結果，請重新整理。"; }
+                finally { panel.IsEnabled = true; }
+            };
+            clear.Click += submit; save.Click += submit;
+            dialog.ShowDialog();
+        }
+
+        private bool ValidResetTarget(QuotaLine line, bool budgetRow, ResetSnapshot snapshot)
+        {
+            if (budgetRow)
+                return budgetAccounts.Any(a => a.Account == line.Owner && a.Day == snapshot.Day && a.Role == snapshot.Role(line.Owner));
+            if (!quotaCards.SelectMany(c => c.Lines).Any(l => l.Owner == line.Owner && l.Agent == line.Agent &&
+                    l.Pool == line.Pool && l.Window == line.Window)) return false;
+            if (!String.IsNullOrEmpty(line.Agent) || List.Items.Cast<AccountRow>().Any(r => !r.Account.PendingLogin && r.Account.Id == line.Owner)) return true;
+            try { return Account.Parse(Files.ReadAuth(Path.Combine(home, "auth.json"))).Id == line.Owner; }
+            catch { return false; }
+        }
+
         private void DrainBudgetWake()
         {
             if (String.IsNullOrEmpty(budgetWakeCommand) || budgetLifetime.IsCancellationRequested) return;

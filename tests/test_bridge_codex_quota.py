@@ -18,6 +18,9 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual([r["remaining"] for r in rows], [75, 0, 58])
         self.assertEqual([r["label"] for r in rows], ["5 小時", "每週", "Model（60 分鐘）"])
         self.assertTrue(rows[0]["reset"])
+        self.assertEqual([(r["pool"], r["window"]) for r in rows[:2]],
+                         [("codex", "five_hour"), ("codex", "weekly")])
+        self.assertNotEqual(rows[2]["pool"], "codex")
 
     def test_invalid_percentage_is_unknown(self):
         for used in (-1, 101, True, float("nan"), None):
