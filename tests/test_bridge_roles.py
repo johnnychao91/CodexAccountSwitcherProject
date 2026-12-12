@@ -10,12 +10,34 @@ from unittest.mock import AsyncMock, patch
 from ai_bridge import profile_manager, roles, routing, task_manager
 
 
-def fixture(home, subject):
+def fixture(home, subject, auth_claims=None):
     home.mkdir(parents=True, exist_ok=True)
-    payload = base64.urlsafe_b64encode(json.dumps({"sub": subject}).encode()).decode().rstrip("=")
+    claims = {"sub": subject}
+    if auth_claims is not None:
+        claims["https://api.openai.com/auth"] = auth_claims
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     tokens = {"id_token": "x." + payload + ".y", "account_id": "ws", "access_token": "abc", "refresh_token": "def"}
     (home / "auth.json").write_text(json.dumps({"tokens": tokens}))
     return hashlib.sha256((subject + "\nws").encode()).hexdigest().upper()
+
+
+class ProfileMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_profile_metadata_preserves_id(self):
+        for claims, plan in (({"chatgpt_plan_type": "plus"}, "plus"), (None, ""), ({}, ""),
+                             ([], ""), ({"chatgpt_plan_type": 42}, "")):
+            with self.subTest(claims=claims):
+                expected = fixture(self.home, "b", claims)
+                self.assertEqual(roles.profile_metadata(self.home), (expected, plan))
+                self.assertEqual(roles.profile_id(self.home), expected)
+
+    def test_invalid_profile_has_no_metadata(self):
+        fixture(self.home, " ", {"chatgpt_plan_type": "plus"})
+        for home in (None, self.home / "missing", self.home):
+            self.assertEqual(roles.profile_metadata(home), ("", ""))
+            self.assertEqual(roles.profile_id(home), "")
 
 
 class RoleTests(unittest.IsolatedAsyncioTestCase):

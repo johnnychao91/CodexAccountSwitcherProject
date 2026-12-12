@@ -8,29 +8,36 @@ from pathlib import Path
 ROLES = {"primary": "PrimaryProfile", "codex-secondary": "SecondaryProfile"}
 
 
-def profile_id(home):
+def profile_metadata(home):
     """Match Account.Parse in src/Accounts/Core.cs. Metadata is not authentication."""
     if home is None:
-        return ""
+        return "", ""
     path = Path(home) / "auth.json"
     try:
         if path.is_symlink() or path.stat().st_nlink != 1 or not path.is_file():
-            return ""
+            return "", ""
         with path.open("rb") as stream:
             auth = json.loads(stream.read(1024 * 1024))
         if not isinstance(auth, dict) or auth.get("auth_mode", "") not in ("", "chatgpt") or auth.get("OPENAI_API_KEY"):
-            return ""
+            return "", ""
         tokens = auth["tokens"]
         if not isinstance(tokens, dict) or not all(isinstance(tokens.get(k), str) and tokens[k].strip()
                 for k in ("id_token", "access_token", "refresh_token", "account_id")):
-            return ""
+            return "", ""
         _, payload, _ = tokens["id_token"].split(".")
-        subject = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        subject = claims["sub"]
+        auth_claims = claims.get("https://api.openai.com/auth", {})
+        plan = auth_claims.get("chatgpt_plan_type", "") if isinstance(auth_claims, dict) else ""
         if isinstance(subject, str) and subject.strip():
-            return hashlib.sha256((subject + "\n" + tokens["account_id"]).encode()).hexdigest().upper()
+            return hashlib.sha256((subject + "\n" + tokens["account_id"]).encode()).hexdigest().upper(), plan if isinstance(plan, str) else ""
     except (ValueError, KeyError, TypeError, OSError, RecursionError):
         pass
-    return ""
+    return "", ""
+
+
+def profile_id(home):
+    return profile_metadata(home)[0]
 
 
 def signed_in(agents):
