@@ -142,6 +142,13 @@ namespace CodexAccountSwitcher
                     var save = (Button)typeof(MainView).GetField("routingSave", flags).GetValue(view);
                     var image = (ComboBox)typeof(MainView).GetField("routingImage", flags).GetValue(view);
                     Check(image.Items.Count == 2 && rules.Count == 1);
+                    Check((string)image.SelectedValue == "primary:image" && image.SelectedItem.ToString() == "GPT Image (GPT)");
+                    image.SelectedValue = "antigravity:image";
+                    Check(image.SelectedIndex == 1 && image.SelectedItem.ToString() == "Nano (Gemini)");
+                    var secondary = new RoutingOption { Id = "codex-secondary:image", Name = "副 Codex 內建生圖", Available = true };
+                    Check(secondary.ToString() == "GPT Image (GPT)（副帳號）");
+                    secondary.Available = false;
+                    Check(secondary.ToString() == "GPT Image (GPT)（副帳號）（不可用）");
                     add.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                     Check(rules.Count == 2 && rules[1].Source == "antigravity:gpt");
                     save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));

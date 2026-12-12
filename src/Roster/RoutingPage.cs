@@ -18,7 +18,21 @@ namespace CodexAccountSwitcher
         public bool TargetOnly { get; set; }
         public bool CanLogin { get; set; }
         public string Note { get; set; }
-        public override string ToString() { return (Name ?? Id) + (Available ? "" : "（不可用）"); }
+        internal const string GptImage = "GPT Image (GPT)";
+        internal const string Nano = "Nano (Gemini)";
+
+        public override string ToString()
+        {
+            // Both the dropdown and the selected item use this text. Keep Name for model details.
+            string label = Name ?? Id;
+            switch (Id)
+            {
+                case "primary:image": label = GptImage; break;
+                case "codex-secondary:image": label = GptImage + "（副帳號）"; break;
+                case "antigravity:image": label = Nano; break;
+            }
+            return label + (Available ? "" : "（不可用）");
+        }
     }
     public sealed class RoutingRule
     {
@@ -288,7 +302,7 @@ namespace CodexAccountSwitcher
 
         private static RoutingResponse DemoRouting()
         {
-            return new RoutingResponse { ImageOptions = new[] { new RoutingOption { Id = "primary:image", Name = "Codex 內建生圖", Available = true }, new RoutingOption { Id = "antigravity:image", Name = "Antigravity Nano Banana 2", Available = true } },
+            return new RoutingResponse { ImageOptions = new[] { new RoutingOption { Id = "primary:image", Name = RoutingOption.GptImage, Available = true }, new RoutingOption { Id = "antigravity:image", Name = RoutingOption.Nano, Available = true } },
                 Sources = new[] { new RoutingOption { Id = "antigravity:gpt", Name = "Antigravity GPT", Available = false, Note = "共用額度剩餘 100%，目前模型清單沒有可指定的 GPT。" }, new RoutingOption { Id = "primary:gpt", Name = "主 Codex", Available = true } },
                 Settings = new RoutingSettings { Image = "primary:image", Rules = new[] { new RoutingRule { Enabled = true, Source = "antigravity:gpt", Window = "minimum", Operator = ">", Percent = 0, Target = "antigravity:gpt" } } }, Decision = "第 1 條目標不可用，由主 Codex 處理（示範資料）" };
         }
